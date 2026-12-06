@@ -92,6 +92,10 @@ compile and fail"; the implementation task then makes them pass.
       `no_declared_value_in_streamed_outbound_bytes` (G2).
 - [x] T022 `proxy_logs::no_payload_in_logs_during_stream` (G3).
 - [x] T023 `interleaved_tool_calls_restore` (G4).
+- [x] T024 Completed = `[DONE]` or a clean end with every choice seen finished; a clean
+      end with an unfinished choice logs 502; held text is flushed on every end
+      (`clean_end_after_all_choices_finished_is_200`,
+      `clean_end_with_unfinished_choice_is_502`).
 
 ## Dependencies
 
