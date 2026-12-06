@@ -31,7 +31,9 @@ pub struct StreamState {
     timeout: Duration,
     max_event: usize,
     flushed: bool,
-    completed: bool,
+    done: bool,
+    used: BTreeSet<usize>,
+    finished: BTreeSet<usize>,
     end_status: u16,
 }
 
@@ -121,7 +123,9 @@ pub async fn start(
         timeout: settings.upstream_timeout,
         max_event: settings.max_upstream_body_bytes,
         flushed: false,
-        completed: false,
+        done: false,
+        used: BTreeSet::new(),
+        finished: BTreeSet::new(),
         end_status: 200,
     };
 
@@ -200,9 +204,9 @@ impl StreamState {
                     self.flush_all();
                 }
                 Ok(Ok(None)) => {
-                    if !self.completed {
-                        self.end_status = 502;
-                    }
+                    // Completed: [DONE], or every choice seen reported finish_reason.
+                    let all_finished = self.used.iter().all(|index| self.finished.contains(index));
+                    self.end_status = if self.done || all_finished { 200 } else { 502 };
                     self.flush_all();
                 }
                 Ok(Ok(Some(chunk))) => {
@@ -256,7 +260,7 @@ impl StreamState {
             return;
         };
         if data.trim() == "[DONE]" {
-            self.completed = true;
+            self.done = true;
             let keys: Vec<StreamKey> = self.seen.values().flatten().copied().collect();
             for frame in self.flush_keys(keys) {
                 self.pending.push_back(frame);
@@ -285,8 +289,9 @@ impl StreamState {
             let finish = choice
                 .get("finish_reason")
                 .is_some_and(|reason| !reason.is_null());
+            self.used.insert(index);
             if finish {
-                self.completed = true;
+                self.finished.insert(index);
             }
             if let Some(delta) = choice.get_mut("delta") {
                 changed |= self.feed_delta(index, delta);

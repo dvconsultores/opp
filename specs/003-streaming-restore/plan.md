@@ -183,9 +183,11 @@ nothing else is copied from the upstream.
 **D12. Logs.** Exactly one D17 line per request, emitted when the stream ends.
 `req_bytes`, counts and `upstream_host` are set when the handler takes the guard;
 `res_bytes` is counted as frames are emitted. No event content is logged. The HTTP status
-line is always 200; the log status records the outcome: 200 completed, 499 caller
-disconnect (guard `Drop`), 502 upstream failure / oversized event / invalid stream after
-the first byte, 504 timeout after the first byte (contract table).
+line is always 200; the log status records the outcome: 200 completed (`[DONE]`, or a
+clean end with every choice seen finished), 499 caller disconnect (guard `Drop`), 502 an
+upstream failure / oversized event / invalid stream after the first byte or a clean end
+with an unfinished choice, 504 timeout after the first byte (contract table). Held text is
+flushed in every case before the stream closes.
 
 **D13. Dependencies.** 002's D24 plus `futures-util 0.3` in the server only, with
 `default-features = false` and no features (verified: `stream::unfold` compiles). The

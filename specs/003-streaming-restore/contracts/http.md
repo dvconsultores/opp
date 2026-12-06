@@ -94,7 +94,8 @@ line is always 200; the log `status` records the outcome:
 
 | Outcome | Log status |
 |---|---|
-| completed (`[DONE]` or a clean end) | 200 |
+| completed: `[DONE]` arrived, or a clean end where every choice seen reported a non-null `finish_reason` | 200 |
+| clean end with at least one choice seen that never reported `finish_reason` | 502 |
 | caller disconnected mid-stream | 499 |
 | ended after the first byte by an upstream failure, an oversized event or an invalid stream | 502 |
 | ended after the first byte by a timeout | 504 |

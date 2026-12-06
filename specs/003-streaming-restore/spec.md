@@ -179,9 +179,11 @@ that no declared value appears anywhere.
   after flushing what is safe) and MUST NOT add an error event containing input.
 - **FR-011**: Logs MUST remain exactly one fixed-format log line per request (002's
   schema), written when the stream ends; no event content is logged. The log status
-  records the outcome: 200 completed, 499 caller disconnect, 502 an upstream failure, an
-  oversized event or an invalid stream after the first byte, 504 a timeout after the
-  first byte (the HTTP status line stays 200).
+  records the outcome: 200 completed (`[DONE]`, or a clean end with every choice seen
+  finished), 499 caller disconnect, 502 an upstream failure, an oversized event, an
+  invalid stream after the first byte, or a clean end with an unfinished choice, 504 a
+  timeout after the first byte (the HTTP status line stays 200). Held text is flushed
+  before the stream closes in every case.
 - **FR-012**: A caller disconnect mid-stream MUST cancel the upstream call at once and
   drop and wipe the mapping.
 - **FR-013**: The mapping MUST live until the stream ends, then be dropped and wiped.
