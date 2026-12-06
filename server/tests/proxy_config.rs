@@ -1,27 +1,173 @@
-//! US4: configuration and startup. G2 lands here now; T016 adds the rest.
+//! US4: configuration and startup (T016), plus G2.
 
 mod common;
 
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant};
+
+struct Opp {
+    child: std::process::Child,
+    lines: Receiver<String>,
+}
+
+impl Opp {
+    fn spawn(env: &[(&str, String)]) -> Self {
+        use std::io::BufRead;
+        let mut command = Command::new(env!("CARGO_BIN_EXE_opp"));
+        for (name, value) in env {
+            command.env(name, value);
+        }
+        let mut child = command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn opp");
+        let stdout = child.stdout.take().expect("stdout");
+        let (sender, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout)
+                .lines()
+                .map_while(Result::ok)
+            {
+                if sender.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Self { child, lines }
+    }
+
+    async fn next_line(&self, timeout: Duration) -> Option<String> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.lines.try_recv() {
+                Ok(line) => return Some(line),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => return None,
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            tokio::task::yield_now().await;
+        }
+    }
+
+    fn kill(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
 
 #[tokio::test]
-#[ignore = "enabled by T017"]
-async fn proxy_env_vars_are_ignored() {
-    let mock = common::MockUpstream::start(common::Reply::json(r#"{"choices":[]}"#)).await;
+async fn defaults_apply() {
+    let port = free_port();
+    let mut opp = Opp::spawn(&[("OPP_BIND", format!("127.0.0.1:{port}"))]);
+    let line = opp
+        .next_line(Duration::from_secs(5))
+        .await
+        .expect("startup line");
+    let value: serde_json::Value = serde_json::from_str(&line).expect("startup json");
+    assert_eq!(value["event"], "startup");
+    assert_eq!(value["upstream_host"], "api.deepseek.com");
+    assert_eq!(value["log_level"], "info");
+    assert!(
+        value["bind"]
+            .as_str()
+            .unwrap_or_default()
+            .ends_with(&port.to_string()),
+        "{line}"
+    );
+    opp.kill();
+}
+
+#[tokio::test]
+async fn invalid_config_exits() {
     let port = free_port();
     let mut child = Command::new(env!("CARGO_BIN_EXE_opp"))
         .env("OPP_BIND", format!("127.0.0.1:{port}"))
-        .env("OPP_UPSTREAM_BASE_URL", &mock.url)
-        .env("HTTP_PROXY", "http://127.0.0.1:1")
-        .env("HTTPS_PROXY", "http://127.0.0.1:1")
-        .env("ALL_PROXY", "http://127.0.0.1:1")
-        .env("http_proxy", "http://127.0.0.1:1")
-        .env("https_proxy", "http://127.0.0.1:1")
-        .env("all_proxy", "http://127.0.0.1:1")
-        .stdout(Stdio::piped())
+        .env("OPP_MAX_BODY_BYTES", "zero")
+        .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn opp");
+    let mut stderr = child.stderr.take().expect("stderr");
+    let status = tokio::task::spawn_blocking(move || {
+        use std::io::Read;
+        let status = child.wait().expect("wait");
+        let mut text = String::new();
+        let _ = stderr.read_to_string(&mut text);
+        (status, text)
+    })
+    .await
+    .expect("join");
+    assert_eq!(status.0.code(), Some(2), "stderr: {}", status.1);
+    assert!(status.1.contains("OPP_MAX_BODY_BYTES"), "{}", status.1);
+    assert!(!status.1.contains("zero"), "the value leaked: {}", status.1);
+}
+
+#[tokio::test]
+async fn non_loopback_warning() {
+    let port = free_port();
+    let mut opp = Opp::spawn(&[("OPP_BIND", format!("0.0.0.0:{port}"))]);
+    let startup = opp
+        .next_line(Duration::from_secs(5))
+        .await
+        .expect("startup line");
+    assert!(startup.contains("\"event\":\"startup\""), "{startup}");
+    let warning = opp
+        .next_line(Duration::from_secs(5))
+        .await
+        .expect("warning line");
+    assert!(warning.contains("non_loopback_warning"), "{warning}");
+    assert!(
+        warning.contains("must not be exposed to the public internet"),
+        "{warning}"
+    );
+    opp.kill();
+}
+
+#[tokio::test]
+async fn sigterm_exits_zero() {
+    let opp = Opp::spawn(&[("OPP_BIND", "127.0.0.1:0".to_string())]);
+    let startup = opp
+        .next_line(Duration::from_secs(5))
+        .await
+        .expect("startup line");
+    assert!(startup.contains("\"event\":\"startup\""), "{startup}");
+    let pid = opp.child.id().to_string();
+    let kill = Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .expect("send SIGTERM");
+    assert!(kill.success());
+    let exit = tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio::task::spawn_blocking(move || {
+            let mut child = opp.child;
+            child.wait().ok().and_then(|status| status.code())
+        }),
+    )
+    .await
+    .expect("exit within 5 s")
+    .expect("join");
+    assert_eq!(exit, Some(0), "SIGTERM must exit 0");
+}
+
+#[tokio::test]
+async fn proxy_env_vars_are_ignored() {
+    let mock = common::MockUpstream::start(common::Reply::json(r#"{"choices":[]}"#)).await;
+    let port = free_port();
+    let mut opp = Opp::spawn(&[
+        ("OPP_BIND", format!("127.0.0.1:{port}")),
+        ("OPP_UPSTREAM_BASE_URL", mock.url.clone()),
+        ("HTTP_PROXY", "http://127.0.0.1:1".to_string()),
+        ("HTTPS_PROXY", "http://127.0.0.1:1".to_string()),
+        ("ALL_PROXY", "http://127.0.0.1:1".to_string()),
+        ("http_proxy", "http://127.0.0.1:1".to_string()),
+        ("https_proxy", "http://127.0.0.1:1".to_string()),
+        ("all_proxy", "http://127.0.0.1:1".to_string()),
+    ]);
     let addr = format!("127.0.0.1:{port}");
     wait_for_port(&addr).await;
 
@@ -39,9 +185,7 @@ async fn proxy_env_vars_are_ignored() {
         1,
         "a proxy environment variable diverted the upstream call"
     );
-
-    let _ = child.kill();
-    let _ = child.wait();
+    opp.kill();
 }
 
 fn free_port() -> u16 {
@@ -50,15 +194,12 @@ fn free_port() -> u16 {
 }
 
 async fn wait_for_port(addr: &str) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if tokio::net::TcpStream::connect(addr).await.is_ok() {
             return;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "opp did not start on {addr}"
-        );
+        assert!(Instant::now() < deadline, "opp did not start on {addr}");
         tokio::task::yield_now().await;
     }
 }

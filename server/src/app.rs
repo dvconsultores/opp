@@ -1,6 +1,10 @@
-//! Router and application state (D15). Routes arrive in T011 (chat) and T019 (health).
+//! Router and application state (D15, FR-001–FR-004).
 
-use axum::routing::post;
+use axum::body::Body;
+use axum::extract::DefaultBodyLimit;
+use axum::http::{header, HeaderValue};
+use axum::response::Response;
+use axum::routing::{get, post};
 use axum::Router;
 
 /// Shared state of the server.
@@ -13,10 +17,10 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// Builds the state and the upstream client (no redirects; D8).
+    /// Builds the state and the upstream client (no redirects, no proxy; D8).
     pub fn new(settings: crate::config::Settings) -> Result<Self, reqwest::Error> {
         // No proxy: proxy environment variables are ignored (D8, verified).
-        // reqwest still seeds `accept: */*` at execute time; see plan D8 — open item.
+        // reqwest still seeds `accept: */*` at execute time; chat.rs sets Accept itself.
         let client = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -25,9 +29,31 @@ impl AppState {
     }
 }
 
-/// The router: the chat endpoint (T011); health and fallbacks arrive in T019.
+/// The router: the two endpoints, 404 and 405 fallbacks, and the body limit (D15).
 pub fn router(state: AppState) -> Router {
+    let max_body = state.settings.max_body_bytes;
     Router::new()
         .route("/v1/chat/completions", post(crate::chat::handler))
+        .route("/healthz", get(health).head(method_not_allowed))
+        .method_not_allowed_fallback(method_not_allowed)
+        .fallback(not_found)
+        .layer(DefaultBodyLimit::max(max_body))
         .with_state(state)
+}
+
+async fn health() -> Response {
+    let mut response = Response::new(Body::from(r#"{"status":"ok"}"#));
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    response
+}
+
+async fn not_found() -> Response {
+    crate::error::fixed_response(crate::error::NOT_FOUND)
+}
+
+async fn method_not_allowed() -> Response {
+    crate::error::fixed_response(crate::error::METHOD_NOT_ALLOWED)
 }

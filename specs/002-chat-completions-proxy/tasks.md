@@ -127,11 +127,11 @@ receives the reply with real values.
 
 **Goal**: nothing is forwarded when OPP rejects, and no body echoes input.
 
-- [ ] T012 [P] [US2] Write the rejection tests in `server/tests/proxy_failures.rs`:
+- [x] T012 [P] [US2] Write the rejection tests in `server/tests/proxy_failures.rs`:
       `streaming_rejected`, `oversized_body_rejected`, `invalid_json_rejected`,
       `marker_without_map_rejected`; each asserts the mock received zero requests and
       the body echoes nothing. DoD: tests compile and fail.
-- [ ] T013 [US2] Implement rejections in `chat.rs`/`app.rs` (D6): `DefaultBodyLimit` with
+- [x] T013 [US2] Implement rejections in `chat.rs`/`app.rs` (D6): `DefaultBodyLimit` with
       the `BytesRejection` mapping (413 `body_too_large`, otherwise 400
       `invalid_json`), parse failure, `stream: true` (400 `streaming_not_supported`),
       masking errors from the core; fixed bodies (D14); nothing forwarded. DoD: T012
@@ -143,10 +143,10 @@ receives the reply with real values.
 
 **Goal**: every upstream failure is classified or relayed, never echoed.
 
-- [ ] T014 [P] [US3] Write the upstream tests in `server/tests/proxy_failures.rs`:
+- [x] T014 [P] [US3] Write the upstream tests in `server/tests/proxy_failures.rs`:
       `upstream_unreachable`, `upstream_timeout`, `upstream_invalid_response`,
       `upstream_body_too_large`, `non_2xx_relayed`. DoD: tests compile and fail.
-- [ ] T015 [US3] Implement classification in `upstream.rs`/`chat.rs` (D9, D11, D12):
+- [x] T015 [US3] Implement classification in `upstream.rs`/`chat.rs` (D9, D11, D12):
       timeout over the whole exchange (504), connect/IO (502), `chunk()` read with the
       running limit (502), 2xx invalid JSON (502), non-2xx relay; fixed bodies. DoD: T014
       passes.
@@ -158,14 +158,14 @@ receives the reply with real values.
 **Goal**: environment-only configuration; a bad value stops startup; a non-loopback bind
 warns once.
 
-- [ ] T016 [P] [US4] Write `server/tests/proxy_config.rs`: `defaults_apply`,
+- [x] T016 [P] [US4] Write `server/tests/proxy_config.rs`: `defaults_apply`,
       `invalid_config_exits` (spawn `CARGO_BIN_EXE_opp` with a bad value; exit 2; stderr
       names the variable and never the value), `non_loopback_warning` (spawn on
       `0.0.0.0:0`; exactly one pinned warning line), and `sigterm_exits_zero` (spawn
       `CARGO_BIN_EXE_opp` on `127.0.0.1:0`, wait for the startup line on stdout, send
       SIGTERM with `std::process::Command::new("kill").args(["-TERM", &pid])`, and assert
       exit code 0 within 5 s; no new crate). DoD: tests compile and fail.
-- [ ] T017 [US4] Implement startup in `main.rs` (D4, D19): validate, print the config
+- [x] T017 [US4] Implement startup in `main.rs` (D4, D19): validate, print the config
       error to stderr and exit 2, bind, emit the startup info line, emit the pinned
       warning when the bind is not loopback, serve with SIGTERM graceful shutdown. DoD:
       T016 passes.
@@ -176,9 +176,9 @@ warns once.
 
 **Goal**: exact health body, 404 for unknown paths, 405 for wrong methods.
 
-- [ ] T018 [P] [US5] Write `server/tests/proxy_routing.rs`: `healthz_exact_body`,
+- [x] T018 [P] [US5] Write `server/tests/proxy_routing.rs`: `healthz_exact_body`,
       `unknown_path_404`, `wrong_method_405`. DoD: tests compile and fail.
-- [ ] T019 [US5] Implement routing and fallbacks in `app.rs` (D15): `/healthz` exact
+- [x] T019 [US5] Implement routing and fallbacks in `app.rs` (D15): `/healthz` exact
       bytes, fallback 404, method 405 (including `HEAD`/`OPTIONS`). DoD: T018 passes.
 
 ---

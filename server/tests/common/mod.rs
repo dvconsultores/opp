@@ -380,3 +380,24 @@ pub fn assistant_content(response: &serde_json::Value) -> &str {
         .as_str()
         .expect("assistant content")
 }
+
+/// Starts a mock upstream and OPP with custom settings (upstream and bind overridden).
+pub async fn start_pair_with(mut settings: opp_server::Settings, reply: Reply) -> TestServer {
+    let mock = MockUpstream::start(reply).await;
+    settings.upstream_base_url = mock.url.clone();
+    settings.bind = "127.0.0.1:0".parse().expect("bind");
+    let server = opp_server::start(settings).await.expect("start opp");
+    TestServer { mock, server }
+}
+
+/// A response body parsed as JSON.
+pub async fn response_json(response: reqwest::Response) -> serde_json::Value {
+    let bytes = response.bytes().await.expect("response bytes");
+    serde_json::from_slice(&bytes).expect("response json")
+}
+
+/// A port that was free a moment ago (used to point OPP at a closed port).
+pub fn free_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    listener.local_addr().expect("addr").port()
+}
