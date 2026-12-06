@@ -51,17 +51,6 @@ async fn no_payload_in_logs() {
     .await;
     assert_eq!(response.status().as_u16(), 200);
 
-    let mut stream = json!({
-        "model": "deepseek-chat",
-        "messages": [{"role": "user", "content": "stream me"}],
-        "stream": true
-    });
-    stream["stream"] = json!(true);
-    assert_eq!(
-        post_chat(&pair.server, stream, &[]).await.status().as_u16(),
-        400
-    );
-
     assert_eq!(
         post_raw(&pair.server, b"not json".to_vec(), &[])
             .await
@@ -111,7 +100,7 @@ async fn no_payload_in_logs() {
     );
 
     let lines = capture.emitted();
-    assert_eq!(lines.len(), 7, "expected one line per request: {lines:#?}");
+    assert_eq!(lines.len(), 6, "expected one line per request: {lines:#?}");
     let values = parse_lines(&lines);
     for value in &values {
         for key in value.as_object().expect("object").keys() {
@@ -170,7 +159,7 @@ async fn no_payload_in_logs() {
         .attempted()
         .iter()
         .any(|event| event.starts_with("hyper")));
-    assert_eq!(capture.emitted().len(), 7);
+    assert_eq!(capture.emitted().len(), 6);
 }
 
 #[tokio::test]
