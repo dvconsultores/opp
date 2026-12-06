@@ -12,11 +12,10 @@ OPP replaces them with typed placeholders before the request goes upstream, and 
 the real values back in the response. OPP knows nothing about any specific domain: the
 caller declares the entity types and the values on every request.
 
-**Status.** This version is the masking proxy for Chat Completions with streaming (specs
-`002` and `003`): a Rust core plus one `opp` binary that serves
-`POST /v1/chat/completions` and `GET /healthz`, and restores streamed answers on the fly.
-The Docker image (spec `004`) and audio transcription relay (spec `005`) are not built
-yet; those specs will update this README. OPP is stateless and
+**Status.** The server supports streaming (spec `003`): a Rust core plus one `opp`
+binary that serves `POST /v1/chat/completions` and `GET /healthz`, and restores streamed
+answers on the fly. The Docker image is planned in spec `004` and audio transcription
+relay in spec `005`. OPP is stateless and
 memory-only: no database, no cache, no telemetry and no API key of its own. It performs no
 authentication and has no rate limiting.
 
@@ -116,9 +115,12 @@ bytes per field, and the stream ends after `OPP_UPSTREAM_TIMEOUT_SECS` without a
 event or when one event exceeds `OPP_MAX_UPSTREAM_BODY_BYTES`; a stream that fails after
 its first event simply ends (the log records 502 or 504).
 
-An event whose data is not JSON passes through unchanged, so placeholders inside it are
-not restored. That is the one streaming limitation; use non-streaming requests when the
-upstream emits non-JSON event data.
+A stream is complete when `[DONE]` arrives or when the upstream ends with every choice
+finished; if the upstream ends with an unfinished choice, the stream still ends and the
+log records 502. Held text is always flushed before the stream closes. An event whose
+data is not JSON passes through unchanged, so placeholders inside it are not restored.
+That is the one streaming limitation; use non-streaming requests when the upstream emits
+non-JSON event data.
 
 ## Before and after
 
