@@ -123,6 +123,63 @@ data is not JSON passes through unchanged, so placeholders inside it are not res
 Two streaming limitations: non-JSON event data is not restored, and a placeholder whose
 spacing exceeds the 128-byte hold-back cap is sent unrestored (nothing leaks).
 
+## Docker quickstart
+
+The image is a multi-stage build: Rust builds the release binary, and the runtime is
+distroless (nonroot, uid 65532) with the CA certificates the upstream TLS verifier needs.
+It contains only the `opp` binary.
+
+```bash
+docker build -t opp:local .
+docker run -d --name opp-local \
+  --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+  -p 127.0.0.1:8080:8080 \
+  -e OPP_UPSTREAM_BASE_URL=https://api.deepseek.com \
+  -e OPP_UPSTREAM_TIMEOUT_SECS=120 \
+  opp:local
+curl -sS http://127.0.0.1:8080/healthz
+```
+
+OPP listens on `0.0.0.0:8080` inside the container, so the non-loopback warning is
+printed at startup: that is expected. Publish on loopback only, as above. The image has
+no `HEALTHCHECK` (distroless has no shell or curl): probe `GET /healthz` from your
+orchestrator instead.
+
+The container writes nothing, so `--read-only` works, and no capabilities are needed.
+
+## Deployment
+
+Run OPP on a private network, reached only by trusted backends, behind a reverse proxy
+that terminates TLS and enforces access control. Never expose it to the public internet:
+OPP has no authentication and issues no tokens.
+
+One minimal reverse-proxy example (nginx) that keeps the backend private:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name opp.internal.example;
+
+    # Terminate TLS here and authenticate the caller here.
+    ssl_certificate     /etc/ssl/private/opp.crt;
+    ssl_certificate_key /etc/ssl/private/opp.key;
+
+    location /v1/chat/completions {
+        auth_request /internal-auth;          # your access control
+        proxy_read_timeout 300s;              # streams can be long
+        proxy_buffering off;                  # do not hold Server-Sent Events
+        proxy_set_header Authorization $http_authorization;
+        proxy_pass http://127.0.0.1:8080;
+    }
+    location = /healthz {
+        proxy_pass http://127.0.0.1:8080/healthz;
+    }
+}
+```
+
+Keep OPP bound to loopback behind the proxy. See [SECURITY.md](SECURITY.md) for reporting
+vulnerabilities and [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
+
 ## Before and after
 
 The caller adds one object, `x-opp`, to an OpenAI Chat Completions request body. Every
