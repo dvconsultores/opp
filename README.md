@@ -59,8 +59,9 @@ present), `Content-Type: application/json`, and `Accept` — the caller's value,
 `application/json` when the caller sent none. Everything else is dropped, including cookies
 and forwarding headers.
 
-Only `Content-Type` comes back from the upstream. Cookies, rate-limit headers, `Server` and
-`Date` never reach the caller.
+Only `Content-Type` comes back from the upstream. Cookies, rate-limit headers, and the
+upstream's `Server` and `Date` headers never reach the caller (the HTTP layer adds its own
+`Date`).
 
 Proxy environment variables are ignored: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and their
 lowercase forms have no effect.
@@ -119,8 +120,8 @@ A stream is complete when `[DONE]` arrives or when the upstream ends with every 
 finished; if the upstream ends with an unfinished choice, the stream still ends and the
 log records 502. Held text is always flushed before the stream closes. An event whose
 data is not JSON passes through unchanged, so placeholders inside it are not restored.
-That is the one streaming limitation; use non-streaming requests when the upstream emits
-non-JSON event data.
+Two streaming limitations: non-JSON event data is not restored, and a placeholder whose
+spacing exceeds the 128-byte hold-back cap is sent unrestored (nothing leaks).
 
 ## Before and after
 
@@ -286,6 +287,14 @@ value, a field name or message text.
 | `unknown_block` | 400 | a marker names a block that is not declared |
 | `undeclared_field` | 400 | strict mode met a field with no declared action |
 | `masking_failed` | 500 | masking could not be completed; nothing was forwarded |
+| `body_too_large` | 413 | request body exceeds the configured limit |
+| `invalid_json` | 400 | request body is not valid JSON |
+| `upstream_unreachable` | 502 | the upstream could not be reached |
+| `upstream_timeout` | 504 | the upstream did not answer in time |
+| `upstream_invalid_response` | 502 | the upstream reply is not valid JSON |
+| `upstream_body_too_large` | 502 | the upstream reply exceeds the configured limit |
+| `not_found` | 404 | no such endpoint |
+| `method_not_allowed` | 405 | method not allowed for this endpoint |
 
 ## What OPP protects and what it does not
 
@@ -313,14 +322,12 @@ It does not protect:
 - audio. Audio is not part of this version. When transcription relay arrives (spec 005),
   audio sent to an external transcription service is not protected.
 
-## Planned specs
+## Specs
 
-- `002-chat-completions-proxy`: the HTTP endpoint, upstream forwarding, errors and limits.
-- `003-streaming-restore`: streaming (SSE) restore.
-- `004-docker-and-readme`: container image, compose example, full README.
-- `005-audio-transcription`: transcription relay endpoint, optional local Whisper service
-  in the compose example, voice section.
+Done: `001` (masking core), `002` (chat proxy), `003` (streaming restore).
+
+Planned: `004` (Docker image), `005` (audio transcription relay).
 
 ## License
 
-Apache-2.0.
+Apache-2.0. See [LICENSE](LICENSE).
