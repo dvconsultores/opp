@@ -12,10 +12,10 @@ OPP replaces them with typed placeholders before the request goes upstream, and 
 the real values back in the response. OPP knows nothing about any specific domain: the
 caller declares the entity types and the values on every request.
 
-**Status.** This version is the masking proxy for Chat Completions (spec `002`): a Rust
-core plus one `opp` binary that serves `POST /v1/chat/completions` and `GET /healthz`.
-Streaming (spec `003`), the Docker image (spec `004`) and audio transcription relay (spec
-`005`) are not built yet; those specs will update this README. OPP is stateless and
+**Status.** The server supports streaming (spec `003`): a Rust core plus one `opp`
+binary that serves `POST /v1/chat/completions` and `GET /healthz`, and restores streamed
+answers on the fly. The Docker image is planned in spec `004` and audio transcription
+relay in spec `005`. OPP is stateless and
 memory-only: no database, no cache, no telemetry and no API key of its own. It performs no
 authentication and has no rate limiting.
 
@@ -102,6 +102,25 @@ const response = await fetch("http://127.0.0.1:8080/v1/chat/completions", {
 });
 console.log((await response.json()).choices[0].message.content);
 ```
+
+### Streaming
+
+Send `"stream": true` in the request body exactly as with any OpenAI-compatible client.
+OPP masks the whole request first, then relays the upstream's Server-Sent Events as they
+arrive and restores placeholders inside `choices[].delta.content`,
+`delta.reasoning_content`, `delta.refusal` and `delta.tool_calls[].function.arguments`
+(values in streamed arguments are JSON-escaped). A placeholder split across events is
+still restored: the caller sees the value once, in order. Held text is capped at 128
+bytes per field, and the stream ends after `OPP_UPSTREAM_TIMEOUT_SECS` without a new
+event or when one event exceeds `OPP_MAX_UPSTREAM_BODY_BYTES`; a stream that fails after
+its first event simply ends (the log records 502 or 504).
+
+A stream is complete when `[DONE]` arrives or when the upstream ends with every choice
+finished; if the upstream ends with an unfinished choice, the stream still ends and the
+log records 502. Held text is always flushed before the stream closes. An event whose
+data is not JSON passes through unchanged, so placeholders inside it are not restored.
+That is the one streaming limitation; use non-streaming requests when the upstream emits
+non-JSON event data.
 
 ## Before and after
 

@@ -10,6 +10,9 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use axum::response::Response;
 use axum::Router;
 
+/// Builder for scripted SSE events from the captured request body.
+pub type SseBuilder = Arc<dyn Fn(&serde_json::Value) -> Vec<String> + Send + Sync>;
+
 /// One request as the mock upstream received it.
 #[derive(Clone, Debug)]
 pub struct Captured {
@@ -67,6 +70,16 @@ pub struct Reply {
     pub echo_masked_message: bool,
     /// When true, the mock holds the reply until `MockUpstream::release` (D20).
     pub hold: bool,
+    /// Scripted SSE chunks; when set, the mock streams them with `text/event-stream`.
+    pub sse: Option<Vec<Vec<u8>>>,
+    /// Split positions for the captured masked user message, streamed as deltas.
+    pub sse_split: Option<Vec<usize>>,
+    /// Events built from the captured request body (raw SSE text chunks).
+    pub sse_from_body: Option<SseBuilder>,
+    /// Raw events appended after `sse_split`, before `[DONE]`.
+    pub sse_after: Option<Vec<String>>,
+    /// Whether `sse_split` appends `[DONE]`.
+    pub sse_done: bool,
 }
 
 impl Default for Reply {
@@ -78,6 +91,11 @@ impl Default for Reply {
             extra_headers: Vec::new(),
             echo_masked_message: false,
             hold: false,
+            sse: None,
+            sse_split: None,
+            sse_from_body: None,
+            sse_after: None,
+            sse_done: true,
         }
     }
 }
@@ -95,6 +113,40 @@ impl Reply {
     pub fn echo() -> Self {
         Self {
             echo_masked_message: true,
+            ..Self::default()
+        }
+    }
+
+    /// A reply that streams the captured masked user message split at `positions`.
+    pub fn sse_split(positions: Vec<usize>) -> Self {
+        Self {
+            content_type: Some("text/event-stream".to_string()),
+            sse_split: Some(positions),
+            ..Self::default()
+        }
+    }
+
+    /// A reply whose events are built from the captured request body.
+    pub fn sse_from_body(
+        build: impl Fn(&serde_json::Value) -> Vec<String> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            content_type: Some("text/event-stream".to_string()),
+            sse_from_body: Some(Arc::new(build)),
+            ..Self::default()
+        }
+    }
+
+    /// A reply that streams the given complete SSE events (raw text, e.g. "data: x\n\n").
+    pub fn sse(events: &[&str]) -> Self {
+        Self {
+            content_type: Some("text/event-stream".to_string()),
+            sse: Some(
+                events
+                    .iter()
+                    .map(|event| event.as_bytes().to_vec())
+                    .collect(),
+            ),
             ..Self::default()
         }
     }
@@ -233,6 +285,87 @@ async fn handle(
             }
             tokio::task::yield_now().await;
         }
+    }
+    if let Some(positions) = reply.sse_split.clone() {
+        let value: serde_json::Value = serde_json::from_slice(&captured.body).unwrap_or_default();
+        let content = value["messages"]
+            .as_array()
+            .and_then(|messages| messages.last())
+            .and_then(|message| message["content"].as_str())
+            .unwrap_or_default()
+            .to_string();
+        let mut sorted = positions;
+        sorted.sort_unstable();
+        sorted.dedup();
+        let mut chunks = Vec::new();
+        let mut last = 0usize;
+        for position in sorted {
+            if position <= last || position > content.len() || !content.is_char_boundary(position) {
+                continue;
+            }
+            chunks.push(content[last..position].to_string());
+            last = position;
+        }
+        chunks.push(content[last..].to_string());
+        let mut events = Vec::new();
+        for chunk in chunks {
+            let event = serde_json::json!({
+                "id": "c", "object": "chat.completion.chunk", "created": 1, "model": "m",
+                "choices": [{"index": 0, "delta": {"content": chunk}, "finish_reason": null}]
+            });
+            events.push(format!("data: {}\n\n", event).into_bytes());
+        }
+        for raw in reply.sse_after.clone().unwrap_or_default() {
+            events.push(raw.into_bytes());
+        }
+        if reply.sse_done {
+            events.push(b"data: [DONE]\n\n".to_vec());
+        }
+        let stream = futures_util::stream::iter(
+            events
+                .into_iter()
+                .map(|chunk| Ok::<Bytes, std::io::Error>(Bytes::from(chunk))),
+        );
+        let mut response = Response::new(Body::from_stream(stream));
+        if let Ok(value) = HeaderValue::try_from("text/event-stream") {
+            response
+                .headers_mut()
+                .insert(axum::http::header::CONTENT_TYPE, value);
+        }
+        return response;
+    }
+    if let Some(build) = reply.sse_from_body.clone() {
+        let value: serde_json::Value = serde_json::from_slice(&captured.body).unwrap_or_default();
+        let chunks: Vec<Vec<u8>> = build(&value).into_iter().map(String::into_bytes).collect();
+        let stream = futures_util::stream::iter(
+            chunks
+                .into_iter()
+                .map(|chunk| Ok::<Bytes, std::io::Error>(Bytes::from(chunk))),
+        );
+        let mut response = Response::new(Body::from_stream(stream));
+        if let Ok(value) = HeaderValue::try_from("text/event-stream") {
+            response
+                .headers_mut()
+                .insert(axum::http::header::CONTENT_TYPE, value);
+        }
+        return response;
+    }
+    if let Some(chunks) = reply.sse.clone() {
+        let stream = futures_util::stream::iter(
+            chunks
+                .into_iter()
+                .map(|chunk| Ok::<Bytes, std::io::Error>(Bytes::from(chunk))),
+        );
+        let body = Body::from_stream(stream);
+        let mut response = Response::new(body);
+        if let Some(content_type) = reply.content_type {
+            if let Ok(value) = HeaderValue::try_from(content_type.as_str()) {
+                response
+                    .headers_mut()
+                    .insert(axum::http::header::CONTENT_TYPE, value);
+            }
+        }
+        return response;
     }
     let body = if reply.echo_masked_message {
         echo_masked_message(&captured.body)
@@ -554,5 +687,5 @@ pub fn capture() -> &'static Capture {
 /// Serializes tests that share the global capture buffers.
 pub fn capture_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    LOCK.lock().expect("capture lock")
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }

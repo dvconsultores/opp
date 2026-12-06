@@ -23,22 +23,6 @@ fn assert_no_echo(value: &serde_json::Value) {
 }
 
 #[tokio::test]
-async fn streaming_rejected() {
-    let pair = common::start_pair(Reply::json(r#"{"choices":[]}"#)).await;
-    let mut body = body();
-    body["stream"] = json!(true);
-    let response = post_chat(&pair.server, body, &[]).await;
-    assert_eq!(response.status().as_u16(), 400);
-    let value = response_json(response).await;
-    assert_fixed(&value, "streaming_not_supported");
-    assert_no_echo(&value);
-    assert!(
-        pair.mock.captured().is_empty(),
-        "a rejected request was forwarded"
-    );
-}
-
-#[tokio::test]
 async fn invalid_json_rejected() {
     let pair = common::start_pair(Reply::json(r#"{"choices":[]}"#)).await;
     let response = post_raw(&pair.server, b"not json".to_vec(), &[]).await;
