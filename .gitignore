@@ -6,3 +6,12 @@
 
 # Rust build output
 target/
+
+# Docker buildx state (sandbox-writable DOCKER_CONFIG)
+.docker-config/
+
+# Local constitution draft — must stay untracked
+000-opp-constitution.md
+
+# Local secrets (never commit)
+.env

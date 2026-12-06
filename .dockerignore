@@ -1,0 +1,9 @@
+# Only the files the builder copies are needed.
+target/
+.git/
+specs/
+.specify/
+.claude/
+.dsh/
+.venv/
+000-*

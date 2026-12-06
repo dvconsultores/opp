@@ -1,7 +1,7 @@
 # Prompt for DeepSeek: implement `001-masking-core`
 
 Paste everything below the line into a DeepSeek session opened in the repository root
-(`/home/andres/vsCodeProjects/Opp`).
+(the repository root).
 
 ---
 
@@ -64,7 +64,13 @@ minimum product. Continue with Phases 5–8 when the user says so.
   "X-000-TEST"). No real people, companies or identifiers. No API keys anywhere.
 - Change only files named in `tasks.md`. Do not edit the constitution, `spec.md`,
   `plan.md`, `data-model.md`, the contracts, `.claude/`, `.dsh/` or `.specify/`.
-- Do not commit, push or create branches.
+- Git branches: `develop` is the default branch and the integration branch — all changes
+  land there. `main` is release-only: it receives only `--no-ff` merges from `develop`,
+  and only when the user says so. Feature branches (`NNN-name`) stay local; when a spec
+  is finished, merge it into `develop` with `--no-ff`.
+- Do not create docker-compose files or GitHub Actions (`.github/workflows/`) until the
+  user asks.
+- Never put a token in a remote URL, in git config or in any file.
 - Nothing in the README or comments may say that data "never leaves" or anything
   equivalent. OPP does pseudonymization of declared values, not anonymization.
 
