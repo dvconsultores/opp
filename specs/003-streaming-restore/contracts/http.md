@@ -88,29 +88,46 @@ logs status 499.
 ## Log line
 
 Exactly one D17 line per streaming request, written when the stream ends: `id`,
-`status` (200 for a completed stream, 499 for a disconnect), `ms`, `req_bytes`,
-`res_bytes` (bytes actually written to the caller), `upstream_host` and the five counts
-when masking ran. No event content.
+`status`, `ms`, `req_bytes`, `res_bytes` (bytes actually written to the caller),
+`upstream_host` and the five counts when masking ran. No event content. The HTTP status
+line is always 200; the log `status` records the outcome:
+
+| Outcome | Log status |
+|---|---|
+| completed (`[DONE]` or a clean end) | 200 |
+| caller disconnected mid-stream | 499 |
+| ended after the first byte by an upstream failure, an oversized event or an invalid stream | 502 |
+| ended after the first byte by a timeout | 504 |
 
 ## Core API contract (`src/stream.rs`)
 
 ```rust
 pub enum StreamField { Content, ReasoningContent, Refusal, Arguments }
 pub struct StreamKey { pub choice: usize, pub field: StreamField, pub tool_call: usize }
-pub struct StreamRestorer<'a> { /* private */ }
 
-impl<'a> StreamRestorer<'a> {
-    pub fn new(mapping: &'a Mapping) -> Self;
-    pub fn feed(&mut self, key: StreamKey, fragment: &str) -> String;
-    pub fn flush(&mut self, key: StreamKey) -> String;
-    pub fn flush_all(&mut self) -> Vec<(StreamKey, String)>;
+#[derive(Default)]
+pub struct StreamRestorer { /* held tails only */ }
+
+impl StreamRestorer {
+    pub fn new() -> Self;
+    pub fn feed(&mut self, mapping: &Mapping, key: StreamKey, fragment: &str) -> String;
+    pub fn flush(&mut self, mapping: &Mapping, key: StreamKey) -> String;
+    pub fn flush_all(&mut self, mapping: &Mapping) -> Vec<(StreamKey, String)>;
 }
 ```
 
+The restorer holds only held tails (upstream text), never mapping values, so the caller
+owns the mapping and passes it on every call; a stream state can own both without
+borrowing itself.
+
 - `feed` returns restored text safe to send now; `flush` returns the held tail;
   `flush_all` returns every tail in D1 order.
-- For one key, all outputs concatenated equal the non-streaming restore of the
-  concatenated input.
+- For one key, all outputs concatenated equal, byte for byte, the plain-text restore of
+  the concatenated input for `Content`, `ReasoningContent` and `Refusal`.
+- For `Arguments`, the concatenated output parses as JSON equal to the JSON of 001's
+  non-streaming restore result for that arguments string (001 re-serializes, so
+  whitespace may differ). When the upstream's concatenated arguments are not valid JSON,
+  the output equals the plain-text restore with restored values JSON-escaped.
 - `Arguments` mode JSON-escapes inserted values; the concatenated arguments stay valid
   JSON whenever the upstream's were.
 - The tail cap is 128 bytes; the restorer never exposes mapping values except through the

@@ -22,25 +22,31 @@
 Ordering for `flush_all`: choice index ascending, then field order `Content`,
 `ReasoningContent`, `Refusal`, `Arguments`, then tool-call index ascending.
 
-### `StreamRestorer<'a>`
+### `StreamRestorer`
 
 | Member | Type | Rule |
 |---|---|---|
-| `mapping` | `&'a Mapping` | borrowed for the restorer's lifetime; never exposed |
-| `tails` | one held suffix per `StreamKey` | at most 128 bytes each (D9) |
+| `tails` | one held suffix per `StreamKey` | upstream text only; at most 128 bytes each (D9) |
 
 Methods:
 
-- `new(&Mapping) -> StreamRestorer`.
-- `feed(key, fragment) -> String`: append the fragment to the key's tail if any, take the
-  longest suffix that could still start a tolerant placeholder of this request, restore
+- `new() -> StreamRestorer` (and `Default`).
+- `feed(&Mapping, key, fragment) -> String`: append the fragment to the key's tail,
+  take the longest suffix that could still start a tolerant placeholder, restore
   everything before it and return that text. If the tail would exceed 128 bytes, send the
   oldest bytes unrestored first so the cap holds.
-- `flush(key) -> String`: restore and return the held tail (empty when none).
-- `flush_all() -> Vec<(StreamKey, String)>`: every non-empty held tail in the order above.
+- `flush(&Mapping, key) -> String`: restore and return the held tail (empty when none).
+- `flush_all(&Mapping) -> Vec<(StreamKey, String)>`: every non-empty held tail in the
+  order above.
 
-Invariant: for one key, the concatenation of all `feed` outputs (in call order) and the
-final `flush` output equals the non-streaming restore of the concatenated input.
+The restorer never stores mapping values; it holds only upstream text and receives the
+mapping per call, so a stream state can own both.
+
+Invariants: for one key, the concatenation of all `feed` outputs and the final `flush`
+output is byte-equal to the plain-text restore of the concatenated input for `Content`,
+`ReasoningContent` and `Refusal`; for `Arguments` it parses as JSON equal to 001's
+non-streaming restore result (whitespace may differ), and equals the plain-text restore
+with JSON-escaped values when the upstream arguments are not valid JSON.
 
 `Debug` prints the mapping's counts only (like `Mapping`).
 
@@ -63,7 +69,6 @@ final `flush` output equals the non-streaming restore of the concatenated input.
 | `masked` | `Masked` | the mapping, alive until the stream ends |
 | `log` | `RequestLog` | owns the one line |
 | `emitted` | `usize` | bytes written to the caller (for `res_bytes`) |
-| `started` | `bool` | whether the first event has been sent |
 
 Validation rules: one event at a time; the first event is gated (D4); no total budget;
 no queue.

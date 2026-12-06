@@ -149,8 +149,9 @@ that no declared value appears anywhere.
   in full before anything is sent, and forward it with `stream: true`. The 002
   `streaming_not_supported` rejection no longer applies to `stream: true`.
 - **FR-002**: OPP MUST relay the upstream's Server-Sent Events to the caller as they
-  arrive. Every non-data line (comments, `event:`, `id:`, `retry:`, `data: [DONE]`) and
-  every field outside the restored text fields MUST pass through unchanged.
+  arrive. Every non-data line (comments, `event:`, `id:`, `retry:`), the `data: [DONE]`
+  sentinel, and every field outside the restored text fields MUST pass through
+  unchanged.
 - **FR-003**: OPP MUST restore this request's placeholders inside each event's
   `choices[].delta.content`, `choices[].delta.reasoning_content`,
   `choices[].delta.refusal` and `choices[].delta.tool_calls[].function.arguments`.
@@ -176,8 +177,11 @@ that no declared value appears anywhere.
   timed-out upstream, an invalid reply and the 002 size limits MUST behave as in 002.
   After the first byte has been sent, a failure MUST end the stream (connection closed
   after flushing what is safe) and MUST NOT add an error event containing input.
-- **FR-011**: Logs MUST remain exactly one fixed-format log line per request (002's schema), written when the
-  stream ends, including status 499 on a caller disconnect mid-stream; no event content is logged.
+- **FR-011**: Logs MUST remain exactly one fixed-format log line per request (002's
+  schema), written when the stream ends; no event content is logged. The log status
+  records the outcome: 200 completed, 499 caller disconnect, 502 an upstream failure, an
+  oversized event or an invalid stream after the first byte, 504 a timeout after the
+  first byte (the HTTP status line stays 200).
 - **FR-012**: A caller disconnect mid-stream MUST cancel the upstream call at once and
   drop and wipe the mapping.
 - **FR-013**: The mapping MUST live until the stream ends, then be dropped and wiped.
@@ -220,8 +224,10 @@ that no declared value appears anywhere.
   cases (two test suites, no exceptions).
 - **SC-002**: Across every streaming test, the bytes sent to the upstream contain no
   declared value (masking is unchanged).
-- **SC-003**: One log line per streaming request, including 404/405/413-style fallbacks
-  that are already logged, and a disconnect mid-stream logs status 499 exactly once.
+- **SC-003**: One log line per streaming request (including 404/405 and body-limit
+  rejections, which are already logged), a disconnect mid-stream logs status 499 exactly
+  once, and a stream that ends after the first byte through a failure or a timeout logs
+  502 or 504 respectively.
 - **SC-004**: With logging at its most verbose level, no declared value and no
   Authorization token appears in any log line during a stream.
 - **SC-005**: A caller disconnect mid-stream is observed by the mock upstream as a closed

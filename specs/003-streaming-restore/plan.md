@@ -101,14 +101,20 @@ server/tests/proxy_stream_*.rs
 ```rust
 pub enum StreamField { Content, ReasoningContent, Refusal, Arguments }
 pub struct StreamKey { pub choice: usize, pub field: StreamField, pub tool_call: usize }
-pub struct StreamRestorer<'a> { /* private */ }
-impl<'a> StreamRestorer<'a> {
-    pub fn new(mapping: &'a Mapping) -> Self;
-    pub fn feed(&mut self, key: StreamKey, fragment: &str) -> String;
-    pub fn flush(&mut self, key: StreamKey) -> String;
-    pub fn flush_all(&mut self) -> Vec<(StreamKey, String)>;
+#[derive(Default)]
+pub struct StreamRestorer { /* held tails only */ }
+impl StreamRestorer {
+    pub fn new() -> Self;
+    pub fn feed(&mut self, mapping: &Mapping, key: StreamKey, fragment: &str) -> String;
+    pub fn flush(&mut self, mapping: &Mapping, key: StreamKey) -> String;
+    pub fn flush_all(&mut self, mapping: &Mapping) -> Vec<(StreamKey, String)>;
 }
 ```
+
+The restorer holds only held tails (upstream text), never mapping values, so the stream
+state can own both the mapping and the restorer. Equality property per mode is in
+`contracts/http.md`: byte-equal for the three plain-text fields, JSON-equal for
+`Arguments`.
 
 `feed` returns the restored text that is safe to send now (possibly empty); `flush`
 returns the held tail restored; `flush_all` returns every remaining held text in
@@ -174,10 +180,12 @@ forwarded unchanged if not JSON, or ends the stream if it cannot be parsed safel
 **D11. Response headers.** `Content-Type: text/event-stream` plus framing headers only;
 nothing else is copied from the upstream.
 
-**D12. Logs.** Exactly one D17 line per request, emitted when the stream ends
-(`finish(200)` after flushing), or by the guard's `Drop` (499) when the body is dropped.
+**D12. Logs.** Exactly one D17 line per request, emitted when the stream ends.
 `req_bytes`, counts and `upstream_host` are set when the handler takes the guard;
-`res_bytes` is counted as frames are emitted. No event content is logged.
+`res_bytes` is counted as frames are emitted. No event content is logged. The HTTP status
+line is always 200; the log status records the outcome: 200 completed, 499 caller
+disconnect (guard `Drop`), 502 upstream failure / oversized event / invalid stream after
+the first byte, 504 timeout after the first byte (contract table).
 
 **D13. Dependencies.** 002's D24 plus `futures-util 0.3` in the server only, with
 `default-features = false` and no features (verified: `stream::unfold` compiles). The

@@ -16,8 +16,10 @@ the concatenated input; arguments mode yields JSON that parses and contains the 
 
 ```bash
 cargo test -p opp-server --test proxy_stream_restore
+cargo test -p opp-server --test proxy_stream_flush
+cargo test -p opp-server --test proxy_stream_arguments
 cargo test -p opp-server --test proxy_stream_failures
-cargo test -p opp-server --test proxy_stream_lifecycle
+cargo test -p opp-server --test proxy_stream_leak
 ```
 
 The mock upstream streams scripted SSE; the tests cover restoration, the synthetic flush

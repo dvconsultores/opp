@@ -10,16 +10,16 @@ compile and fail"; the implementation task then makes them pass.
 
 ## Phase 1: Foundational
 
-- [ ] T001 [P] Write `tests/stream_restore.rs` in the core: `StreamRestorer` split
-      property for `content` (two and three chunks, every split position) and the
-      tolerant forms; DoD: tests compile and fail.
+- [ ] T001 Write `tests/stream_restore.rs` in the core: `StreamRestorer` split
+      property for `content` (two and three chunks, every split position), the tolerant
+      forms, and a placeholder not in the mapping; DoD: tests compile and fail.
 - [ ] T002 Implement `src/stream.rs` (`StreamField`, `StreamKey`, `StreamRestorer` with
       `new`/`feed`/`flush`/`flush_all`), expose `pub mod stream` in `src/lib.rs`; DoD:
       T001 passes.
-- [ ] T003 [P] Write core tests for `Arguments` mode: JSON-escaped inserts with quotes,
-      backslashes and non-ASCII; concatenated output parses as JSON; the 128-byte cap
-      flushing the oldest bytes unrestored; `Debug` prints counts only; DoD: tests compile
-      and fail.
+- [ ] T003 Write core tests for `Arguments` mode (same file as T001): JSON-escaped
+      inserts with quotes, backslashes and non-ASCII; concatenated output parses as JSON
+      equal to 001's non-streaming restore; the 128-byte cap flushing the oldest bytes
+      unrestored; `Debug` prints counts only; DoD: tests compile and fail.
 - [ ] T004 Implement arguments mode, the 128-byte cap and the counts-only `Debug`; DoD:
       T003 passes.
 
@@ -37,7 +37,7 @@ compile and fail"; the implementation task then makes them pass.
 - [ ] T008 Implement the stream path: first-event gate (D4), `Body::from_stream(unfold)`
       with the response/restorer/`Masked`/guard, middleware handover (D3), restored
       `content`; DoD: T007 passes.
-- [ ] T009 [P] Write `server/tests/proxy_stream_flush.rs`: held text flushed at
+- [ ] T009 Write `server/tests/proxy_stream_flush.rs`: held text flushed at
       `finish_reason`, at `[DONE]` and at end of stream without `[DONE]`; the synthetic
       event's envelope copies the last seen one and carries only the held text; unchanged
       events are forwarded byte for byte; DoD: tests compile and fail.
@@ -58,18 +58,18 @@ compile and fail"; the implementation task then makes them pass.
 - [ ] T013 [P] Write `server/tests/proxy_stream_failures.rs`: before the first byte —
       non-2xx relay, unreachable, timeout (504), non-SSE 2xx (502
       `upstream_invalid_response`), oversized first event (502 `upstream_body_too_large`);
-      after the first byte — timeout, oversized event and IO error end the stream; a
-      non-JSON event passes through; `disconnect_mid_stream_cancels_upstream` (the mock
-      sees its connection close under a 5 s timeout); exactly one log line, 499 on
-      disconnect; `no_payload_in_logs_stream` and `logs_never_contain_stream_payload`;
-      DoD: tests compile and fail.
+      after the first byte — timeout and oversized event end the stream with log status
+      504 and 502, an IO error ends it with 502; a non-JSON event passes through;
+      `disconnect_mid_stream_cancels_upstream` (the mock sees its connection close under a
+      5 s timeout, log status 499); exactly one log line; `no_payload_in_logs_stream` and
+      `logs_never_contain_stream_payload`; DoD: tests compile and fail.
 - [ ] T014 Implement the lifecycle: per-event size and per-gap timeout (D8), pre/post
       first-byte classification (D10), end-stream flushing, log finish/499 and
       `res_bytes` (D12); DoD: T013 passes.
-- [ ] T015 [P] Write `server/tests/proxy_stream_disconnect.rs` if T013's disconnect test is
-      too broad, and `server/tests/proxy_stream_leak.rs` with
-      `no_declared_value_in_streamed_outbound_bytes`; DoD: tests compile and fail; T014
-      passes them.
+- [ ] T015 Write `server/tests/proxy_stream_leak.rs` with
+      `no_declared_value_in_streamed_outbound_bytes` and
+      `logs_never_contain_stream_payload`; DoD: tests compile and fail; T014 passes
+      them.
 
 ## Phase 5: Polish
 
@@ -103,7 +103,7 @@ compile and fail"; the implementation task then makes them pass.
 | T005–T008 | FR-001, FR-002, FR-003, FR-008, FR-009, FR-013 |
 | T009–T010 | FR-004, FR-009 |
 | T011–T012 | FR-003, FR-006, FR-007 |
-| T013–T015 | FR-010, FR-011, FR-012, FR-014, FR-015, FR-018 |
+| T013–T015 | FR-010, FR-011, FR-012, FR-014, FR-015 |
 | T016 | FR-017, FR-018 |
 | T017 | SC-007 |
 | T018 | constitution XI |
