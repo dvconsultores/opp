@@ -1,0 +1,8 @@
+# Spec Kit integration cache (machine-local)
+.specify/integrations/.cache/
+
+# Local Python venv for helper scripts (scripts/set_deepseek_key.py)
+.venv/
+
+# Rust build output
+target/

@@ -1,0 +1,15 @@
+[package]
+name = "opp"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "OpenPrivacyProxy masking core: replaces caller-declared sensitive values with placeholders before a chat request leaves the network."
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+zeroize = "1"
+getrandom = "0.4"
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,221 @@
+# OPP (OpenPrivacyProxy)
+
+> **Internal network only.** OPP performs no authentication and issues no tokens. Run it
+> on a private network, reached only by trusted backends, behind a reverse proxy that
+> handles TLS and access control. Do not expose it to the public internet.
+
+## What OPP is
+
+OPP is a small, stateless service that sits between a chat product and an
+OpenAI-compatible AI API. The calling application tells OPP which values are sensitive,
+OPP replaces them with typed placeholders before the request goes upstream, and it puts
+the real values back in the response. OPP knows nothing about any specific domain: the
+caller declares the entity types and the values on every request.
+
+**Status.** This version is the masking core, a Rust library. There is no HTTP server, no
+streaming and no audio yet; those arrive in specs `002`, `003` and `005`, which will update
+this README. Audio transcription relay is planned (spec 005); see the constitution,
+Principle XV.
+
+## Before and after
+
+The caller adds one object, `x-opp`, to an OpenAI Chat Completions request body. Every
+value below is invented.
+
+What the caller sends:
+
+```json
+{
+  "model": "deepseek-chat",
+  "messages": [
+    {"role": "system", "content": "You are a payroll assistant."},
+    {"role": "user", "content": "Summarize this for Ana Ruiz: {{opp:data:payroll}}"}
+  ],
+  "x-opp": {
+    "entities": [
+      {"type": "EMPLOYEE", "value": "Ana Ruiz"},
+      {"type": "COMPANY", "value": "Lumen Foods"}
+    ],
+    "data": {
+      "payroll": {
+        "fields": {
+          "name":        {"action": "mask", "type": "EMPLOYEE"},
+          "employer":    {"action": "mask", "type": "COMPANY"},
+          "salary":      {"action": "keep"},
+          "period":      {"action": "keep"},
+          "national_id": {"action": "drop"}
+        },
+        "rows": [
+          {"name": "Ana Ruiz", "employer": "Lumen Foods", "salary": 5200,
+           "period": "2026-11", "national_id": "X-000-TEST"}
+        ]
+      }
+    }
+  }
+}
+```
+
+What the chat upstream receives (numbers are random on every request; these are one
+possible outcome):
+
+```json
+{
+  "model": "deepseek-chat",
+  "messages": [
+    {"role": "system", "content": "You are a payroll assistant."},
+    {"role": "user", "content": "Summarize this for [EMPLOYEE_4821]: [{\"name\":\"[EMPLOYEE_4821]\",\"employer\":\"[COMPANY_907]\",\"salary\":5200,\"period\":\"2026-11\"}]"}
+  ]
+}
+```
+
+The `x-opp` object is not part of the upstream request. A data block that no marker
+references is not sent.
+
+## The `x-opp` map
+
+`x-opp` is a JSON object with two optional keys, `entities` and `data`. Any other key is
+rejected. Each request carries its own map, sent again with every turn of the conversation.
+
+### Entities
+
+| Field | Type | Required | Rule |
+|-------|------|----------|------|
+| `entities` | array | no | one entry per sensitive value |
+| entity `type` | string | yes | `^[A-Z][A-Z0-9_]{0,31}$`, for example `EMPLOYEE` |
+| entity `value` | string | yes | must not be empty or whitespace only |
+
+The same value declared twice with the same type is one entity. The same value (ignoring
+letter case) declared under two types is rejected.
+
+### Data blocks
+
+A data block is a named table of flat records. A message shows it with the marker
+`{{opp:data:NAME}}`, which is replaced by the block rendered as a JSON list of records
+with the remaining fields in their original order.
+
+Markers are expanded only in strings of the request body (message text, tool-call
+arguments and other string fields). A marker written inside a data block cell is plain
+data and stays literal.
+
+| Field | Type | Rule |
+|-------|------|------|
+| block name | object key | `^[A-Za-z0-9_-]{1,64}$` |
+| `fields` | object | one rule per field name |
+| `rows` | array | one object per record |
+| row value | string, number, boolean or null | objects and arrays are rejected |
+
+A field rule has an `action` and, only with `mask`, an optional `type` label:
+
+| Action | Effect on the field |
+|--------|---------------------|
+| `mask` | value replaced by a placeholder of the rule's `type` (default `VALUE`) |
+| `keep` | value sent as is (declared values inside it are still masked) |
+| `drop` | field removed from every row |
+| none declared | masked as `VALUE`; rejected as `undeclared_field` in strict mode |
+
+A masked number or `true`/`false` is replaced by a placeholder in its cell only: it is
+not matched against other text, so a kept `3400` keeps its digits. A masked string is
+masked everywhere in the request. Identical values share one placeholder.
+
+### Matching rules
+
+- Matching is literal and ignores letter case. There are no word boundaries: a short
+  value is also replaced inside longer words. Avoid values of one or two characters.
+- Variants ("A. Ruiz") are separate values and receive separate placeholders.
+- When values contain or overlap each other, the leftmost and then longest match is
+  replaced first.
+- The caller declares; OPP does not detect. A value the caller did not declare is not
+  masked.
+- A declared value that occurs inside a JSON property name of the request makes the
+  request fail with `masking_failed`. Nothing is forwarded in that case.
+- Content OPP cannot read as text (images, encoded files) is not masked.
+- A declared value written with JSON escapes inside JSON nested more than four levels deep
+  in a string is not masked; OPP detects it and rejects the request with `masking_failed`,
+  so nothing is forwarded.
+
+### Placeholders
+
+`[TYPE_n]`, for example `[EMPLOYEE_4821]`. The same value receives the same placeholder
+inside one request. Numbers are random on every request and are never derived from the
+value, so a placeholder carries no information about what it replaces and cannot be used
+to link two requests.
+
+## Restoring the response
+
+Placeholders of the request are replaced by the real values in every string under
+`choices`, including tool-call arguments. Recognized forms of `[EMPLOYEE_4821]`:
+
+| Form | Restored |
+|------|----------|
+| `[EMPLOYEE_4821]` | yes |
+| `[employee_4821]` | yes |
+| `EMPLOYEE_4821`, `employee_4821` | yes |
+| `[EMPLOYEE 4821]`, `[ EMPLOYEE_4821 ]` | yes |
+| `EMPLOYEE 4821` (no brackets, space) | no |
+| `[EMPLOYEE_48210]`, `EMPLOYEE_4821x` | no (different token) |
+| a placeholder that is not in this request's mapping | no, left untouched |
+
+A request that restores a value containing quotes or line breaks into tool-call
+arguments keeps those arguments well-formed.
+
+## Errors
+
+A rejected request produces an error body with a fixed code, a fixed message and, when
+there is one, a numeric position such as `"block 1, field 3"`. Error text never contains a
+value, a field name or message text.
+
+```json
+{"error": {"type": "opp_error", "code": "unknown_action",
+           "message": "field action must be mask, keep or drop",
+           "position": "block 1, field 3"}}
+```
+
+| Code | Status | Meaning |
+|------|--------|---------|
+| `invalid_map` | 400 | `x-opp` is not in the expected format |
+| `unknown_action` | 400 | a field action is not mask, keep or drop |
+| `invalid_type` | 400 | a type label does not match the rule |
+| `empty_value` | 400 | an entity value is empty |
+| `conflicting_entity` | 400 | one value is declared under two types |
+| `invalid_field_value` | 400 | a row value is an object or an array |
+| `unknown_block` | 400 | a marker names a block that is not declared |
+| `undeclared_field` | 400 | strict mode met a field with no declared action |
+| `masking_failed` | 500 | masking could not be completed; nothing was forwarded |
+
+## What OPP protects and what it does not
+
+OPP performs pseudonymization, not anonymization.
+
+It protects the values the caller declares as sensitive: in every message of every role,
+in tool-call arguments, in tool results, and in the fields of data blocks the caller marks
+`mask`. It replaces them with typed placeholders that carry no information about the
+value, and it restores them in the response. The placeholder mapping lives in memory for
+one request and is wiped when it is dropped. Intermediate copies made while masking are
+wiped where the library controls them; buffers inside the JSON parser are freed but not
+wiped.
+
+It does not protect:
+
+- amounts, quantities, percentages and dates, which stay visible by design so the model
+  can reason about them;
+- patterns that reveal information by themselves, for example a single amount that
+  identifies one person;
+- values the caller did not declare;
+- anything the caller sends around OPP, such as its own logs or its own copy of a value;
+- content OPP cannot read as text, such as images or encoded files, and values written
+  with JSON escapes inside text that is not itself valid JSON (for example a log line
+  containing `\u00e9`);
+- audio. Audio is not part of this version. When transcription relay arrives (spec 005),
+  audio sent to an external transcription service is not protected.
+
+## Planned specs
+
+- `002-chat-completions-proxy`: the HTTP endpoint, upstream forwarding, errors and limits.
+- `003-streaming-restore`: streaming (SSE) restore.
+- `004-docker-and-readme`: container image, compose example, full README.
+- `005-audio-transcription`: transcription relay endpoint, optional local Whisper service
+  in the compose example, voice section.
+
+## License
+
+Apache-2.0.
