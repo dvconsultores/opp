@@ -12,10 +12,96 @@ OPP replaces them with typed placeholders before the request goes upstream, and 
 the real values back in the response. OPP knows nothing about any specific domain: the
 caller declares the entity types and the values on every request.
 
-**Status.** This version is the masking core, a Rust library. There is no HTTP server, no
-streaming and no audio yet; those arrive in specs `002`, `003` and `005`, which will update
-this README. Audio transcription relay is planned (spec 005); see the constitution,
-Principle XV.
+**Status.** This version is the masking proxy for Chat Completions (spec `002`): a Rust
+core plus one `opp` binary that serves `POST /v1/chat/completions` and `GET /healthz`.
+Streaming (spec `003`), the Docker image (spec `004`) and audio transcription relay (spec
+`005`) are not built yet; those specs will update this README. OPP is stateless and
+memory-only: no database, no cache, no telemetry and no API key of its own. It performs no
+authentication and has no rate limiting.
+
+## Running the proxy
+
+Build and start the binary (from the repository root):
+
+```bash
+cargo run -p opp-server --bin opp
+```
+
+It listens on `127.0.0.1:8080` by default and prints one JSON log line per request on
+stdout, plus a startup line and, on a non-loopback bind, a warning that OPP must stay on a
+private network. `GET /healthz` answers exactly `{"status":"ok"}`; unknown paths answer
+404 and wrong methods answer 405.
+
+Set the upstream with `OPP_UPSTREAM_BASE_URL`. OPP appends `/chat/completions` after
+trimming a single trailing slash, so point it at the base, not the full endpoint: both
+`https://api.deepseek.com` and `https://api.openai.com/v1` work. Only `OPP_` variables are
+read; invalid values stop startup with exit code 2, and the message names the variable,
+never the value.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OPP_UPSTREAM_BASE_URL` | `https://api.deepseek.com` | OpenAI-compatible base URL; `https` unless the host is internal |
+| `OPP_BIND` | `127.0.0.1:8080` | listen address |
+| `OPP_MAX_BODY_BYTES` | `1048576` | largest accepted request body |
+| `OPP_MAX_UPSTREAM_BODY_BYTES` | `8388608` | largest accepted upstream reply |
+| `OPP_UPSTREAM_TIMEOUT_SECS` | `120` | deadline for one upstream exchange |
+| `OPP_STRICT_FIELDS` | `false` | reject undeclared data-block fields |
+| `OPP_LOG_LEVEL` | `info` | `error`, `warn` or `info` |
+
+On SIGTERM, OPP stops accepting connections, lets in-flight requests finish for at most
+`OPP_UPSTREAM_TIMEOUT_SECS` plus 5 seconds, and exits 0. Requests cut off by that deadline
+are not logged.
+
+### Header rules
+
+Only three headers go to the upstream: `Authorization` (the caller's value, unchanged, when
+present), `Content-Type: application/json`, and `Accept` — the caller's value, or
+`application/json` when the caller sent none. Everything else is dropped, including cookies
+and forwarding headers.
+
+Only `Content-Type` comes back from the upstream. Cookies, rate-limit headers, `Server` and
+`Date` never reach the caller.
+
+Proxy environment variables are ignored: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and their
+lowercase forms have no effect.
+
+### Examples
+
+`curl`:
+
+```bash
+curl -sS http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Authorization: Bearer sk-...' \
+  -H 'Content-Type: application/json' \
+  --data @request.json
+```
+
+where `request.json` is the body shown in the next section.
+
+Python:
+
+```python
+import requests
+
+response = requests.post(
+    "http://127.0.0.1:8080/v1/chat/completions",
+    headers={"Authorization": "Bearer sk-..."},
+    json=request_body,
+    timeout=150,
+)
+print(response.json()["choices"][0]["message"]["content"])
+```
+
+Node:
+
+```js
+const response = await fetch("http://127.0.0.1:8080/v1/chat/completions", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "Authorization": "Bearer sk-..." },
+  body: JSON.stringify(requestBody),
+});
+console.log((await response.json()).choices[0].message.content);
+```
 
 ## Before and after
 
@@ -191,8 +277,8 @@ in tool-call arguments, in tool results, and in the fields of data blocks the ca
 `mask`. It replaces them with typed placeholders that carry no information about the
 value, and it restores them in the response. The placeholder mapping lives in memory for
 one request and is wiped when it is dropped. Intermediate copies made while masking are
-wiped where the library controls them; buffers inside the JSON parser are freed but not
-wiped.
+wiped where the library controls them; request and response buffers held by the HTTP and
+JSON layers are freed but not wiped.
 
 It does not protect:
 

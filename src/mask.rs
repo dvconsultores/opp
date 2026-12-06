@@ -73,6 +73,13 @@ pub(crate) fn mask(body: Value, settings: &Settings) -> Result<Masked, OppError>
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
     let Some(x_opp) = take_x_opp(&mut body) else {
+        // FR-008: without a map, a data marker names a block that was not declared.
+        if let Some(position) = find_marker(&body, true, None) {
+            return Err(match position {
+                Some(index) => OppError::at(Reason::UnknownBlock, Position::Message(index)),
+                None => OppError::new(Reason::UnknownBlock),
+            });
+        }
         return Ok(Masked {
             body,
             mapping: Mapping::empty(),
@@ -144,6 +151,41 @@ pub(crate) fn mask(body: Value, settings: &Settings) -> Result<Masked, OppError>
         mapping,
         counts,
     })
+}
+
+/// Finds the first data marker in a body string (FR-008), with the root message index
+/// when it is under `messages` (the same root-only rule as the walk, F7).
+fn find_marker(value: &Value, root: bool, message: Option<usize>) -> Option<Option<usize>> {
+    match value {
+        Value::String(s) => {
+            let mut search = 0usize;
+            while let Some(found) = s[search..].find(MARKER_PREFIX) {
+                let name_start = search + found + MARKER_PREFIX.len();
+                if s.get(name_start..)
+                    .is_some_and(|rest| rest.contains(MARKER_SUFFIX))
+                {
+                    return Some(message);
+                }
+                search = name_start;
+            }
+            None
+        }
+        Value::Array(items) => items
+            .iter()
+            .find_map(|item| find_marker(item, false, message)),
+        Value::Object(map) => map.iter().find_map(|(key, value)| {
+            if root && key == "messages" {
+                if let Value::Array(items) = value {
+                    return items
+                        .iter()
+                        .enumerate()
+                        .find_map(|(index, item)| find_marker(item, false, Some(index + 1)));
+                }
+            }
+            find_marker(value, false, message)
+        }),
+        _ => None,
+    }
 }
 
 fn take_x_opp(body: &mut Value) -> Option<Value> {
