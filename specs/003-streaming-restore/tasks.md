@@ -10,17 +10,17 @@ compile and fail"; the implementation task then makes them pass.
 
 ## Phase 1: Foundational
 
-- [ ] T001 Write `tests/stream_restore.rs` in the core: `StreamRestorer` split
+- [x] T001 Write `tests/stream_restore.rs` in the core: `StreamRestorer` split
       property for `content` (two and three chunks, every split position), the tolerant
       forms, and a placeholder not in the mapping; DoD: tests compile and fail.
-- [ ] T002 Implement `src/stream.rs` (`StreamField`, `StreamKey`, `StreamRestorer` with
+- [x] T002 Implement `src/stream.rs` (`StreamField`, `StreamKey`, `StreamRestorer` with
       `new`/`feed`/`flush`/`flush_all`), expose `pub mod stream` in `src/lib.rs`; DoD:
       T001 passes.
-- [ ] T003 Write core tests for `Arguments` mode (same file as T001): JSON-escaped
+- [x] T003 Write core tests for `Arguments` mode (same file as T001): JSON-escaped
       inserts with quotes, backslashes and non-ASCII; concatenated output parses as JSON
       equal to 001's non-streaming restore; the 128-byte cap flushing the oldest bytes
       unrestored; `Debug` prints counts only; DoD: tests compile and fail.
-- [ ] T004 Implement arguments mode, the 128-byte cap and the counts-only `Debug`; DoD:
+- [x] T004 Implement arguments mode, the 128-byte cap and the counts-only `Debug`; DoD:
       T003 passes.
 
 ## Phase 2: US1 — the live restored stream (P1)
