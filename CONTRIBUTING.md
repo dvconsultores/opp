@@ -36,6 +36,10 @@ the imperative; explain the why in the body when needed.
 
 ## Branch model
 
-Feature branches (`NNN-feature-name`) are local, merged into `develop` with `--no-ff`.
-`main` receives releases from `develop`; only `main` and `develop` are pushed to GitHub.
-Do not push feature branches.
+GitHub's default branch is `develop`, the integration branch. Feature branches
+(`NNN-feature-name`) are local, merged into `develop` with `--no-ff`. `main` receives
+releases from `develop`; only `main` and `develop` are pushed to GitHub. Do not push
+feature branches.
+
+Release pull requests are opened (and optionally merged) with `./create-pr.sh`
+(`develop` → `main`, standard merge commit). Use `--no-merge` to only open the PR.

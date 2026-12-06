@@ -64,12 +64,15 @@ minimum product. Continue with Phases 5–8 when the user says so.
   "X-000-TEST"). No real people, companies or identifiers. No API keys anywhere.
 - Change only files named in `tasks.md`. Do not edit the constitution, `spec.md`,
   `plan.md`, `data-model.md`, the contracts, `.claude/`, `.dsh/` or `.specify/`.
-- Git branches: `develop` is the default branch and the integration branch — all changes
-  land there. `main` is release-only: it receives only `--no-ff` merges from `develop`,
+- Git branches: `develop` is GitHub's default branch and the integration branch — all
+  changes land there. `main` is release-only: it receives only `--no-ff` merges from `develop`,
   and only when the user says so. Feature branches (`NNN-name`) stay local; when a spec
   is finished, merge it into `develop` with `--no-ff`.
 - Do not create docker-compose files or GitHub Actions (`.github/workflows/`) until the
   user asks.
+- Stage explicit paths only. Never use `git add -A`, `git add .` or `git commit -a`.
+  Before every commit, show `git diff --cached --name-only` and confirm that no `.env*`
+  file (other than `.env.example`), key, log or build output is staged.
 - Never put a token in a remote URL, in git config or in any file.
 - Nothing in the README or comments may say that data "never leaves" or anything
   equivalent. OPP does pseudonymization of declared values, not anonymization.
