@@ -14,9 +14,9 @@
 # Defaults: repo dvconsultores/opp, base main, head develop.
 # Uses the local `gh` login; no token is read from .env or written anywhere.
 #
-# Branch model: `develop` is the default/integration branch; `main` is
-# release-only and receives merges from `develop` only when asked — hence the
-# confirmation before merging.
+# Branch model: GitHub's default branch is `develop`, the integration branch;
+# `main` is release-only and receives merges from `develop` only when asked —
+# hence the confirmation before merging.
 set -euo pipefail
 
 REPO="${OPP_REPO:-dvconsultores/opp}"
