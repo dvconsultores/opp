@@ -83,6 +83,16 @@ compile and fail"; the implementation task then makes them pass.
       opp` (serde_json, zeroize, getrandom) and `cargo tree -p opp-server --depth 1`
       (D24 + futures-util); README matches contracts.
 
+- [x] T019 Fix S1: on a `finish_reason` event, append a held tail to the field the event
+      carries; use a synthetic event only when the field is absent (`finish_event_with_
+      partial_placeholder_keeps_order`, arguments case, prefix-completed-later case).
+- [x] T020 Outcome log status after the first byte: 502 (upstream closes, oversized
+      event) and 504 (hold past a 1 s timeout), no error event added (G1).
+- [x] T021 `server/tests/proxy_stream_leak.rs`
+      `no_declared_value_in_streamed_outbound_bytes` (G2).
+- [x] T022 `proxy_logs::no_payload_in_logs_during_stream` (G3).
+- [x] T023 `interleaved_tool_calls_restore` (G4).
+
 ## Dependencies
 
 - Foundational (T001–T004) blocks every story.

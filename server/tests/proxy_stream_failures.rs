@@ -184,3 +184,183 @@ async fn disconnect_mid_stream_cancels_upstream_and_logs_499() {
         tokio::task::yield_now().await;
     }
 }
+
+async fn raw_mock(stream_once: bool, hold_after: bool) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("accept");
+        let mut buffer = Vec::new();
+        let mut chunk = [0u8; 1024];
+        loop {
+            let read = stream.read(&mut chunk).await.unwrap_or(0);
+            if read == 0 {
+                break;
+            }
+            buffer.extend_from_slice(&chunk[..read]);
+            if buffer.windows(4).any(|window| window == b"\r\n\r\n") {
+                break;
+            }
+        }
+        let event = "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"first\"},\"finish_reason\":null}]}\n\n";
+        let _ = stream
+            .write_all(
+                format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n{event}")
+                    .as_bytes(),
+            )
+            .await;
+        if stream_once {
+            drop(stream);
+            return;
+        }
+        if hold_after {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        }
+    });
+    port
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn close_after_event_one_logs_502() {
+    let _guard = capture_lock();
+    let capture = capture();
+    capture.clear();
+    let port = raw_mock(true, false).await;
+    let settings = opp_server::Settings {
+        upstream_base_url: format!("http://127.0.0.1:{port}"),
+        bind: "127.0.0.1:0".parse().expect("bind"),
+        ..opp_server::Settings::default()
+    };
+    let server = opp_server::start(settings).await.expect("start");
+    let mut response = post_chat(&server, stream_body("hello"), &[]).await;
+    assert_eq!(response.status().as_u16(), 200);
+    let mut bytes = Vec::new();
+    while let Ok(Some(chunk)) = response.chunk().await {
+        bytes.extend_from_slice(&chunk);
+    }
+    let stream = String::from_utf8_lossy(&bytes).to_string();
+    assert!(stream.contains("first"), "{stream}");
+    assert!(
+        !stream.contains("\"error\""),
+        "an error event was added: {stream}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Some(line) = capture.emitted().into_iter().next() {
+            let value: Value = serde_json::from_str(&line).expect("line");
+            assert_eq!(value["status"], 502);
+            break;
+        }
+        assert!(Instant::now() < deadline, "no log line");
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn timeout_after_event_one_logs_504() {
+    let _guard = capture_lock();
+    let capture = capture();
+    capture.clear();
+    let port = raw_mock(false, true).await;
+    let settings = opp_server::Settings {
+        upstream_base_url: format!("http://127.0.0.1:{port}"),
+        bind: "127.0.0.1:0".parse().expect("bind"),
+        upstream_timeout: Duration::from_secs(1),
+        ..opp_server::Settings::default()
+    };
+    let server = opp_server::start(settings).await.expect("start");
+    let mut response = post_chat(&server, stream_body("hello"), &[]).await;
+    let mut bytes = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), response.chunk()).await {
+            Ok(Ok(Some(chunk))) => bytes.extend_from_slice(&chunk),
+            Ok(Ok(None)) | Ok(Err(_)) => break,
+            Err(_) => panic!("the stream did not end"),
+        }
+        if Instant::now() >= deadline {
+            panic!("the stream did not end");
+        }
+    }
+    assert!(!String::from_utf8_lossy(&bytes).contains("\"error\""));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let lines = capture.emitted();
+        if let Some(line) = lines.into_iter().next() {
+            let value: Value = serde_json::from_str(&line).expect("line");
+            assert_eq!(value["status"], 504);
+            break;
+        }
+        assert!(Instant::now() < deadline, "no log line");
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn oversized_event_after_event_one_logs_502() {
+    let _guard = capture_lock();
+    let capture = capture();
+    capture.clear();
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("accept");
+        let mut buffer = Vec::new();
+        let mut chunk = [0u8; 1024];
+        loop {
+            let read = stream.read(&mut chunk).await.unwrap_or(0);
+            if read == 0 {
+                break;
+            }
+            buffer.extend_from_slice(&chunk[..read]);
+            if buffer.windows(4).any(|window| window == b"\r\n\r\n") {
+                break;
+            }
+        }
+        let first = "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"first\"},\"finish_reason\":null}]}\n\n";
+        let _ = stream
+            .write_all(
+                format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n{first}")
+                    .as_bytes(),
+            )
+            .await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let huge = format!("data: {}\n\n", "x".repeat(300));
+        let _ = stream.write_all(huge.as_bytes()).await;
+    });
+    let settings = opp_server::Settings {
+        upstream_base_url: format!("http://127.0.0.1:{port}"),
+        bind: "127.0.0.1:0".parse().expect("bind"),
+        max_upstream_body_bytes: 256,
+        ..opp_server::Settings::default()
+    };
+    let server = opp_server::start(settings).await.expect("start");
+    let mut response = post_chat(&server, stream_body("hello"), &[]).await;
+    let mut bytes = Vec::new();
+    while let Ok(Some(chunk)) = response.chunk().await {
+        bytes.extend_from_slice(&chunk);
+    }
+    let stream = String::from_utf8_lossy(&bytes).to_string();
+    assert!(stream.contains("first"), "{stream}");
+    assert!(!stream.contains("\"error\""), "{stream}");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let lines = capture.emitted();
+        if let Some(line) = lines.into_iter().next() {
+            let value: Value = serde_json::from_str(&line).expect("line");
+            assert_eq!(value["status"], 502);
+            break;
+        }
+        assert!(Instant::now() < deadline, "no log line");
+        tokio::task::yield_now().await;
+    }
+}

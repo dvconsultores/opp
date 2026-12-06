@@ -181,3 +181,112 @@ async fn arguments_escape_special_values() {
     let parsed: Value = serde_json::from_str(&assembled).expect("arguments are JSON");
     assert_eq!(parsed["note"], value, "{stream}");
 }
+
+fn tool_event(choice: usize, tool: usize, arguments: &str) -> String {
+    format!(
+        "data: {}\n\n",
+        json!({"id":"c","object":"chat.completion.chunk","created":1,"model":"m",
+               "choices":[{"index":choice,"delta":{"tool_calls":[{"index":tool,
+               "function":{"arguments":arguments}}]},"finish_reason":null}]})
+    )
+}
+
+fn content_event(choice: usize, content: &str) -> String {
+    format!(
+        "data: {}\n\n",
+        json!({"id":"c","object":"chat.completion.chunk","created":1,"model":"m",
+               "choices":[{"index":choice,"delta":{"content":content},"finish_reason":null}]})
+    )
+}
+
+#[tokio::test]
+async fn interleaved_tool_calls_restore() {
+    let reply = Reply::sse_from_body(|captured: &Value| {
+        let calls = captured["messages"][0]["tool_calls"]
+            .as_array()
+            .expect("tool calls");
+        let first = calls[0]["function"]["arguments"]
+            .as_str()
+            .unwrap_or_default();
+        let second = calls[1]["function"]["arguments"]
+            .as_str()
+            .unwrap_or_default();
+        let split = (first.len() / 2).min(second.len());
+        let split = (0..=split)
+            .rev()
+            .find(|i| first.is_char_boundary(*i) && second.is_char_boundary(*i))
+            .unwrap_or(0);
+        vec![
+            content_event(0, "A"),
+            tool_event(0, 0, &first[..split]),
+            content_event(1, "B"),
+            tool_event(0, 1, &second[..split]),
+            tool_event(0, 0, &first[split..]),
+            tool_event(0, 1, &second[split..]),
+            content_event(1, "!"),
+            finish_event(0),
+            finish_event(1),
+            "data: [DONE]\n\n".to_string(),
+        ]
+    });
+    let pair = common::start_pair(reply).await;
+    let body = json!({
+        "model": "deepseek-chat", "stream": true,
+        "messages": [{"role": "assistant", "content": null, "tool_calls": [
+            {"id": "c0", "type": "function", "function": {"name": "one", "arguments": "{\"note\":\"Ana Ruiz\"}"}},
+            {"id": "c1", "type": "function", "function": {"name": "two", "arguments": "{\"note\":\"Ana Ruiz\"}"}}
+        ]}],
+        "x-opp": {"entities": [{"type": "EMPLOYEE", "value": "Ana Ruiz"}]}
+    });
+    let response = post_chat(&pair.server, body, &[]).await;
+    let stream = collect(response).await;
+    for tool in [0usize, 1] {
+        let assembled = arguments_of_tool(&stream, tool);
+        let parsed: Value = serde_json::from_str(&assembled).expect("arguments are JSON");
+        assert_eq!(parsed, json!({"note": "Ana Ruiz"}), "tool {tool}: {stream}");
+    }
+    assert_eq!(content_of(&stream, 0), "A");
+    assert_eq!(content_of(&stream, 1), "B!");
+}
+
+fn arguments_of_tool(stream: &str, tool: usize) -> String {
+    let mut out = String::new();
+    for line in stream.lines() {
+        let Some(data) = line.strip_prefix("data: ") else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<Value>(data) else {
+            continue;
+        };
+        let Some(calls) = value["choices"][0]["delta"]["tool_calls"].as_array() else {
+            continue;
+        };
+        for call in calls {
+            if call["index"].as_u64() == Some(tool as u64) {
+                if let Some(text) = call["function"]["arguments"].as_str() {
+                    out.push_str(text);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn content_of(stream: &str, choice: usize) -> String {
+    let mut out = String::new();
+    for line in stream.lines() {
+        let Some(data) = line.strip_prefix("data: ") else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<Value>(data) else {
+            continue;
+        };
+        if value["choices"][0]["index"].as_u64() != Some(choice as u64) {
+            continue;
+        }
+        if let Some(text) = value["choices"][0]["delta"]["content"].as_str() {
+            out.push_str(text);
+        }
+    }
+    out
+}

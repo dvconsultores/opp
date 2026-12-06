@@ -31,6 +31,7 @@ pub struct StreamState {
     timeout: Duration,
     max_event: usize,
     flushed: bool,
+    completed: bool,
     end_status: u16,
 }
 
@@ -120,6 +121,7 @@ pub async fn start(
         timeout: settings.upstream_timeout,
         max_event: settings.max_upstream_body_bytes,
         flushed: false,
+        completed: false,
         end_status: 200,
     };
 
@@ -198,6 +200,9 @@ impl StreamState {
                     self.flush_all();
                 }
                 Ok(Ok(None)) => {
+                    if !self.completed {
+                        self.end_status = 502;
+                    }
                     self.flush_all();
                 }
                 Ok(Ok(Some(chunk))) => {
@@ -251,6 +256,7 @@ impl StreamState {
             return;
         };
         if data.trim() == "[DONE]" {
+            self.completed = true;
             let keys: Vec<StreamKey> = self.seen.values().flatten().copied().collect();
             for frame in self.flush_keys(keys) {
                 self.pending.push_back(frame);
@@ -279,6 +285,9 @@ impl StreamState {
             let finish = choice
                 .get("finish_reason")
                 .is_some_and(|reason| !reason.is_null());
+            if finish {
+                self.completed = true;
+            }
             if let Some(delta) = choice.get_mut("delta") {
                 changed |= self.feed_delta(index, delta);
             }
@@ -288,7 +297,18 @@ impl StreamState {
                     .remove(&index)
                     .map(|set| set.into_iter().collect())
                     .unwrap_or_default();
-                flush_frames.append(&mut self.flush_keys(keys));
+                for key in keys {
+                    let flushed = self.restorer.flush(&self.masked.mapping, key);
+                    if flushed.is_empty() {
+                        continue;
+                    }
+                    if attach_flush(choice, key, &flushed) {
+                        changed = true;
+                    } else {
+                        let envelope = self.envelopes.get(&index).cloned().unwrap_or_default();
+                        flush_frames.push(synthetic_event(&envelope, key, &flushed));
+                    }
+                }
             }
         }
         for frame in flush_frames {
@@ -348,6 +368,41 @@ impl StreamState {
         }
         changed
     }
+}
+
+/// Appends a flushed tail to the field the finish event already carries (S1).
+fn attach_flush(choice: &mut Value, key: StreamKey, flushed: &str) -> bool {
+    let Some(delta) = choice.get_mut("delta") else {
+        return false;
+    };
+    let name = match key.field {
+        StreamField::Content => "content",
+        StreamField::ReasoningContent => "reasoning_content",
+        StreamField::Refusal => "refusal",
+        StreamField::Arguments => {
+            let Some(tool_calls) = delta.get_mut("tool_calls").and_then(Value::as_array_mut) else {
+                return false;
+            };
+            for tool_call in tool_calls.iter_mut() {
+                if tool_call.get("index").and_then(Value::as_u64) != Some(key.tool_call as u64) {
+                    continue;
+                }
+                let Some(function) = tool_call.get_mut("function") else {
+                    continue;
+                };
+                if let Some(Value::String(text)) = function.get_mut("arguments") {
+                    text.push_str(flushed);
+                    return true;
+                }
+            }
+            return false;
+        }
+    };
+    if let Some(Value::String(text)) = delta.get_mut(name) {
+        text.push_str(flushed);
+        return true;
+    }
+    false
 }
 
 /// Builds one synthetic flush event (003 D7).
