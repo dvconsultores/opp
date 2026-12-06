@@ -43,7 +43,8 @@ docker run -d --name opp-acc --read-only --cap-drop=ALL \
   --security-opt=no-new-privileges -p 127.0.0.1:18080:8080 opp:004-local
 sleep 1
 curl -sS http://127.0.0.1:18080/healthz   # {"status":"ok"}
-docker logs opp-acc                       # one startup line and one non-loopback warning
+docker logs opp-acc                       # startup, non-loopback warning, and one
+                                          # request line for the /healthz probe
 ```
 
 ## SIGTERM

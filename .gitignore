@@ -6,3 +6,6 @@
 
 # Rust build output
 target/
+
+# Docker buildx state (sandbox-writable DOCKER_CONFIG)
+.docker-config/
