@@ -303,7 +303,8 @@ but not in `emitted`, as a second proof of the filter.
 
 **D24. Dependencies, pinned.** axum `0.8`; tokio `1` (`rt-multi-thread`, `macros`, `net`,
 `signal`, `time`); reqwest `0.13` (`default-features = false`, feature `rustls`
-only); serde `1` (`derive`); serde_json `1`; tracing `0.1`. Core: serde_json
+only); serde `1` (`derive`); serde_json `1`; tracing `0.1`; and `getrandom` `0.4` for
+request ids (justified in R3; already in the tree via the core). Core: serde_json
 (`preserve_order`), zeroize, getrandom — unchanged. Any other runtime crate (including
 `tower-http`, `uuid`, `url`, `anyhow`, `tracing-subscriber`) would need a written
 justification and the user's approval; none is used. The `tracing-subscriber` question is

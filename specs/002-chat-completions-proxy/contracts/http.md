@@ -117,7 +117,8 @@ The message names the variable and never prints the value. The fixed reason stri
 | `OPP_STRICT_FIELDS` | `must be true or false` |
 | `OPP_LOG_LEVEL` | `must be error, warn or info` |
 
-An empty value is invalid and gets the same reason as a malformed one.
+An empty value is invalid and gets the same reason as a malformed one. A present value
+that is not valid UTF-8 is rejected with `must be valid UTF-8`.
 
 ## Logs
 
@@ -129,7 +130,7 @@ One JSON object per line on stdout. One line per request received, including rej
 | `id` | string (16 hex) | always |
 | `status` | number (499 on disconnect) | always |
 | `ms` | number | always |
-| `req_bytes` | number | always |
+| `req_bytes` | number | always (for a 413: the declared `Content-Length` when present, else 0) |
 | `res_bytes` | number | always |
 | `upstream_host` | string | when an upstream call was attempted |
 | `messages`, `entities`, `blocks`, `fields`, `rows` | number | when masking ran |

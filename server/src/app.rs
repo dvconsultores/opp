@@ -65,11 +65,15 @@ async fn method_not_allowed() -> Response {
 
 /// The D17 log line: one per request received, including fallbacks and rejections.
 async fn request_logging(request: Request, next: Next) -> Response {
-    let Some(id) = crate::logging::request_id() else {
-        return crate::error::fixed_response(crate::error::MASKING_FAILED);
+    // A failed id still produces one line (id all zeros, status 500) and a fixed 500.
+    let id = crate::logging::request_id();
+    let id_failed = id.is_none();
+    let mut log = RequestLog::new(id.unwrap_or_else(|| crate::logging::FALLBACK_ID.to_string()));
+    let response = if id_failed {
+        crate::error::fixed_response(crate::error::MASKING_FAILED)
+    } else {
+        next.run(request).await
     };
-    let mut log = RequestLog::new(id);
-    let response = next.run(request).await;
     if let Some(meta) = response.extensions().get::<RequestMeta>() {
         log.set_req_bytes(meta.req_bytes);
         if let Some(counts) = meta.counts {

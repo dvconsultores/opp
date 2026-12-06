@@ -49,7 +49,8 @@ never the value.
 | `OPP_LOG_LEVEL` | `info` | `error`, `warn` or `info` |
 
 On SIGTERM, OPP stops accepting connections, lets in-flight requests finish for at most
-`OPP_UPSTREAM_TIMEOUT_SECS` plus 5 seconds, and exits 0.
+`OPP_UPSTREAM_TIMEOUT_SECS` plus 5 seconds, and exits 0. Requests cut off by that deadline
+are not logged.
 
 ### Header rules
 
@@ -276,8 +277,8 @@ in tool-call arguments, in tool results, and in the fields of data blocks the ca
 `mask`. It replaces them with typed placeholders that carry no information about the
 value, and it restores them in the response. The placeholder mapping lives in memory for
 one request and is wiped when it is dropped. Intermediate copies made while masking are
-wiped where the library controls them; buffers inside the JSON parser are freed but not
-wiped.
+wiped where the library controls them; request and response buffers held by the HTTP and
+JSON layers are freed but not wiped.
 
 It does not protect:
 

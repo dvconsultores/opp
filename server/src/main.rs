@@ -8,6 +8,7 @@ use opp_server::Settings;
 use tracing::Level;
 
 /// The only stderr path (S3): a fixed message that names no value, then the exit code.
+/// Every caller passes a constant or a `ConfigError` (which never carries a value).
 fn fatal(message: &str, code: i32) -> ! {
     eprintln!("{message}");
     std::process::exit(code);

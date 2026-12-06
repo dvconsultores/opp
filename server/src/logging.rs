@@ -1,6 +1,6 @@
 //! OPP's own log output (D3, D17).
 //!
-//! A hand-made `tracing::Subscriber` accepts only targets starting with `opp`, so library
+//! A hand-made `tracing::Subscriber` accepts only the exact target `opp`, so library
 //! events never reach the sink by construction. Each accepted event carries a single
 //! pre-serialized JSON string in its `line` field; the sink writes it as one line.
 
@@ -30,7 +30,7 @@ impl Sink for StdoutSink {
     }
 }
 
-/// The subscriber: accepts only `opp` targets at or below `max_level` (D3).
+/// The subscriber: accepts only the exact target `opp` at or below `max_level` (D3).
 pub struct JsonSubscriber<S: Sink> {
     sink: S,
     max_level: LevelFilter,
@@ -45,8 +45,7 @@ impl<S: Sink> JsonSubscriber<S> {
 
 impl<S: Sink + 'static> Subscriber for JsonSubscriber<S> {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        metadata.target().starts_with("opp")
-            && LevelFilter::from_level(*metadata.level()) <= self.max_level
+        metadata.target() == "opp" && LevelFilter::from_level(*metadata.level()) <= self.max_level
     }
 
     fn register_callsite(&self, metadata: &'static Metadata<'static>) -> Interest {
@@ -124,10 +123,20 @@ pub struct RequestMeta {
     pub upstream_host: Option<String>,
 }
 
+/// The id used when id generation fails (A3); the request still gets one log line.
+pub const FALLBACK_ID: &str = "0000000000000000";
+
 /// 16 lowercase hex characters from 8 random bytes (D16); `None` on failure.
 pub fn request_id() -> Option<String> {
+    request_id_with(|bytes| getrandom::fill(bytes).is_ok())
+}
+
+/// The injectable part of [`request_id`]: the fill function decides success.
+fn request_id_with(fill: impl FnOnce(&mut [u8]) -> bool) -> Option<String> {
     let mut bytes = [0u8; 8];
-    getrandom::fill(&mut bytes).ok()?;
+    if !fill(&mut bytes) {
+        return None;
+    }
     let mut id = String::with_capacity(16);
     for byte in bytes {
         use std::fmt::Write as _;
@@ -296,6 +305,32 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_id_source_yields_none() {
+        assert_eq!(request_id_with(|_| false), None);
+    }
+
+    #[test]
+    fn the_id_is_sixteen_lowercase_hex() {
+        let id = request_id_with(|bytes| {
+            bytes.fill(0xab);
+            true
+        })
+        .expect("id");
+        assert_eq!(id, "abababababababab");
+    }
+
+    #[test]
+    fn the_fallback_line_has_zeros_and_500() {
+        let lines = with_capture(|| {
+            let mut log = RequestLog::new(FALLBACK_ID.to_string());
+            log.finish(500);
+        });
+        let value: Value = serde_json::from_str(&lines[0]).expect("json line");
+        assert_eq!(value["id"], "0000000000000000");
+        assert_eq!(value["status"], 500);
+    }
+
+    #[test]
     fn the_line_has_the_contract_keys() {
         let lines = with_capture(|| {
             let mut log = RequestLog::new("0123456789abcdef".to_string());
@@ -352,6 +387,12 @@ mod tests {
         let lines = with_capture(|| {
             tracing::event!(target: "axum::serve", Level::TRACE, "library noise");
             tracing::event!(target: "reqwest::connect", Level::DEBUG, "library noise");
+            tracing::event!(
+                target: "opportunity",
+                Level::INFO,
+                { line = "library noise" },
+                "library noise"
+            );
         });
         assert!(lines.is_empty(), "{lines:?}");
     }

@@ -272,3 +272,37 @@ async fn sigterm_with_stalled_client_exits_in_time() {
     assert!(started.elapsed() <= Duration::from_secs(8));
     drop(stream);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn non_utf8_config_value_stops_startup() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let unreadable = std::ffi::OsStr::from_bytes(b"\xff\xfe");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_opp"))
+        .env("OPP_BIND", "127.0.0.1:0")
+        .env("OPP_UPSTREAM_BASE_URL", unreadable)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn opp");
+    let mut stderr = child.stderr.take().expect("stderr");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("try_wait") {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            panic!("opp kept running: an unreadable value was treated as absent");
+        }
+        tokio::task::yield_now().await;
+    };
+    use std::io::Read;
+    let mut text = String::new();
+    let _ = stderr.read_to_string(&mut text);
+    assert_eq!(status.code(), Some(2), "stderr: {text}");
+    assert!(text.contains("OPP_UPSTREAM_BASE_URL"), "{text}");
+    assert!(text.is_ascii(), "stderr must be valid text: {text}");
+    assert!(!text.contains("OPP_BIND"), "{text}");
+}

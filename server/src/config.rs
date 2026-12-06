@@ -82,6 +82,7 @@ const REASON_BIND: &str = "must be a socket address";
 const REASON_POSITIVE: &str = "must be a positive integer";
 const REASON_BOOL: &str = "must be true or false";
 const REASON_LEVEL: &str = "must be error, warn or info";
+const REASON_ENCODING: &str = "must be valid UTF-8";
 
 /// A rejected configuration value. It names the variable and never carries the value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,33 +107,54 @@ impl std::error::Error for ConfigError {}
 
 /// Reads configuration from the process environment (FR-020).
 pub fn from_env() -> Result<Settings, ConfigError> {
-    from_lookup(|name| std::env::var(name).ok())
+    from_lookup(|name| {
+        let variable = match name {
+            VAR_UPSTREAM_BASE_URL => VAR_UPSTREAM_BASE_URL,
+            VAR_BIND => VAR_BIND,
+            VAR_MAX_BODY_BYTES => VAR_MAX_BODY_BYTES,
+            VAR_MAX_UPSTREAM_BODY_BYTES => VAR_MAX_UPSTREAM_BODY_BYTES,
+            VAR_UPSTREAM_TIMEOUT_SECS => VAR_UPSTREAM_TIMEOUT_SECS,
+            VAR_STRICT_FIELDS => VAR_STRICT_FIELDS,
+            VAR_LOG_LEVEL => VAR_LOG_LEVEL,
+            _ => return Ok(None),
+        };
+        match std::env::var_os(variable) {
+            None => Ok(None),
+            Some(value) => value.into_string().map(Some).map_err(|_| ConfigError {
+                variable,
+                reason: REASON_ENCODING,
+            }),
+        }
+    })
 }
 
-/// Reads configuration from any lookup function; missing variables take their defaults.
-pub fn from_lookup<F: Fn(&str) -> Option<String>>(lookup: F) -> Result<Settings, ConfigError> {
+/// Reads configuration from any lookup function; missing variables take their defaults,
+/// unreadable ones are errors (FR-021).
+pub fn from_lookup<F: Fn(&str) -> Result<Option<String>, ConfigError>>(
+    lookup: F,
+) -> Result<Settings, ConfigError> {
     let mut settings = Settings::default();
-    if let Some(raw) = lookup(VAR_UPSTREAM_BASE_URL) {
+    if let Some(raw) = lookup(VAR_UPSTREAM_BASE_URL)? {
         validate_upstream(&raw)?;
         settings.upstream_base_url = raw;
     }
-    if let Some(raw) = lookup(VAR_BIND) {
+    if let Some(raw) = lookup(VAR_BIND)? {
         settings.bind = raw.parse().map_err(|_| ConfigError {
             variable: VAR_BIND,
             reason: REASON_BIND,
         })?;
     }
-    if let Some(raw) = lookup(VAR_MAX_BODY_BYTES) {
+    if let Some(raw) = lookup(VAR_MAX_BODY_BYTES)? {
         settings.max_body_bytes = parse_positive(VAR_MAX_BODY_BYTES, &raw)?;
     }
-    if let Some(raw) = lookup(VAR_MAX_UPSTREAM_BODY_BYTES) {
+    if let Some(raw) = lookup(VAR_MAX_UPSTREAM_BODY_BYTES)? {
         settings.max_upstream_body_bytes = parse_positive(VAR_MAX_UPSTREAM_BODY_BYTES, &raw)?;
     }
-    if let Some(raw) = lookup(VAR_UPSTREAM_TIMEOUT_SECS) {
+    if let Some(raw) = lookup(VAR_UPSTREAM_TIMEOUT_SECS)? {
         settings.upstream_timeout =
             Duration::from_secs(parse_positive_u64(VAR_UPSTREAM_TIMEOUT_SECS, &raw)?);
     }
-    if let Some(raw) = lookup(VAR_STRICT_FIELDS) {
+    if let Some(raw) = lookup(VAR_STRICT_FIELDS)? {
         settings.strict_fields = match raw.as_str() {
             "true" => true,
             "false" => false,
@@ -144,7 +166,7 @@ pub fn from_lookup<F: Fn(&str) -> Option<String>>(lookup: F) -> Result<Settings,
             }
         };
     }
-    if let Some(raw) = lookup(VAR_LOG_LEVEL) {
+    if let Some(raw) = lookup(VAR_LOG_LEVEL)? {
         settings.log_level = match raw.as_str() {
             "error" => LevelFilter::ERROR,
             "warn" => LevelFilter::WARN,
@@ -245,10 +267,29 @@ mod tests {
 
     fn settings_with(vars: &[(&str, &str)]) -> Result<Settings, ConfigError> {
         from_lookup(|name| {
-            vars.iter()
+            Ok(vars
+                .iter()
                 .find(|(key, _)| *key == name)
-                .map(|(_, value)| (*value).to_string())
+                .map(|(_, value)| (*value).to_string()))
         })
+    }
+
+    #[test]
+    fn unreadable_values_are_rejected_by_variable() {
+        let error = from_lookup(|name| {
+            if name == VAR_BIND {
+                Err(ConfigError {
+                    variable: VAR_BIND,
+                    reason: REASON_ENCODING,
+                })
+            } else {
+                Ok(None)
+            }
+        })
+        .expect_err("an unreadable value must be rejected");
+        assert_eq!(error.variable, VAR_BIND);
+        assert!(error.reason.contains("UTF-8"));
+        assert!(error.to_string().contains(VAR_BIND));
     }
 
     fn ok(vars: &[(&str, &str)]) -> Settings {
