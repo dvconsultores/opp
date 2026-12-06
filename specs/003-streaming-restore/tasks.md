@@ -1,0 +1,109 @@
+# Tasks: Streaming restore
+
+**Input**: Design documents from `specs/003-streaming-restore/`
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/http.md
+
+**Tests**: every task that adds behavior starts with a test task whose DoD is "the tests
+compile and fail"; the implementation task then makes them pass.
+
+**Organization**: tasks are grouped by user story so each story is independently testable.
+
+## Phase 1: Foundational
+
+- [ ] T001 [P] Write `tests/stream_restore.rs` in the core: `StreamRestorer` split
+      property for `content` (two and three chunks, every split position) and the
+      tolerant forms; DoD: tests compile and fail.
+- [ ] T002 Implement `src/stream.rs` (`StreamField`, `StreamKey`, `StreamRestorer` with
+      `new`/`feed`/`flush`/`flush_all`), expose `pub mod stream` in `src/lib.rs`; DoD:
+      T001 passes.
+- [ ] T003 [P] Write core tests for `Arguments` mode: JSON-escaped inserts with quotes,
+      backslashes and non-ASCII; concatenated output parses as JSON; the 128-byte cap
+      flushing the oldest bytes unrestored; `Debug` prints counts only; DoD: tests compile
+      and fail.
+- [ ] T004 Implement arguments mode, the 128-byte cap and the counts-only `Debug`; DoD:
+      T003 passes.
+
+## Phase 2: US1 — the live restored stream (P1)
+
+- [ ] T005 [P] Write `server/src/sse.rs` unit tests (in that module): `\n`, `\r\n`, `\r`;
+      multi-line `data:` joined with `\n`; blank line ends an event; comments and other
+      fields kept; DoD: tests compile and fail.
+- [ ] T006 Implement the SSE parser; DoD: T005 passes.
+- [ ] T007 [P] Write `server/tests/proxy_stream_restore.rs`: a restored stream end to end,
+      a placeholder split at every position (two and three events) in `content`, tolerant
+      forms, `events_reach_caller_before_upstream_finishes` (mock holds event 2 on a
+      channel until the caller read event 1; a buffering body deadlocks), and
+      `unknown_placeholder_passes_through`; DoD: tests compile and fail.
+- [ ] T008 Implement the stream path: first-event gate (D4), `Body::from_stream(unfold)`
+      with the response/restorer/`Masked`/guard, middleware handover (D3), restored
+      `content`; DoD: T007 passes.
+- [ ] T009 [P] Write `server/tests/proxy_stream_flush.rs`: held text flushed at
+      `finish_reason`, at `[DONE]` and at end of stream without `[DONE]`; the synthetic
+      event's envelope copies the last seen one and carries only the held text; unchanged
+      events are forwarded byte for byte; DoD: tests compile and fail.
+- [ ] T010 Implement the synthetic flush event and byte-identical forwarding; DoD: T009
+      passes.
+
+## Phase 3: US2 — tool calls and multiple choices (P2)
+
+- [ ] T011 [P] Write `server/tests/proxy_stream_arguments.rs`: values restored inside
+      streamed `tool_calls[].function.arguments` (JSON-escaped, concatenated arguments
+      parse), multiple choices with separate hold-back state, interleaved tool calls,
+      argument fragments split at every position; DoD: tests compile and fail.
+- [ ] T012 Wire `StreamKey` for choices, fields and tool-call indexes, and arguments
+      mode; DoD: T011 passes.
+
+## Phase 4: US3 — failures, limits, logs (P3)
+
+- [ ] T013 [P] Write `server/tests/proxy_stream_failures.rs`: before the first byte —
+      non-2xx relay, unreachable, timeout (504), non-SSE 2xx (502
+      `upstream_invalid_response`), oversized first event (502 `upstream_body_too_large`);
+      after the first byte — timeout, oversized event and IO error end the stream; a
+      non-JSON event passes through; `disconnect_mid_stream_cancels_upstream` (the mock
+      sees its connection close under a 5 s timeout); exactly one log line, 499 on
+      disconnect; `no_payload_in_logs_stream` and `logs_never_contain_stream_payload`;
+      DoD: tests compile and fail.
+- [ ] T014 Implement the lifecycle: per-event size and per-gap timeout (D8), pre/post
+      first-byte classification (D10), end-stream flushing, log finish/499 and
+      `res_bytes` (D12); DoD: T013 passes.
+- [ ] T015 [P] Write `server/tests/proxy_stream_disconnect.rs` if T013's disconnect test is
+      too broad, and `server/tests/proxy_stream_leak.rs` with
+      `no_declared_value_in_streamed_outbound_bytes`; DoD: tests compile and fail; T014
+      passes them.
+
+## Phase 5: Polish
+
+- [ ] T016 Update README (FR-017/D16): streaming section, on-the-fly restore, the
+      non-JSON-event limitation, the status note (Docker 004, audio 005).
+- [ ] T017 [P] Add `server/tests/proxy_stream_perf.rs` with `#[ignore] perf_stream`:
+      mock streams 100 events, p95 per-event added latency under 5 ms in release; DoD:
+      `cargo test --release -- --ignored perf_stream` passes and prints the p95.
+- [ ] T018 Final checks: `cargo fmt --check`; `cargo clippy --all-targets -- -D
+      warnings`; `cargo test`; source grep (one non-test hit, `fatal`); `cargo tree -p
+      opp` (serde_json, zeroize, getrandom) and `cargo tree -p opp-server --depth 1`
+      (D24 + futures-util); README matches contracts.
+
+## Dependencies
+
+- Foundational (T001–T004) blocks every story.
+- US1 (T005–T010) needs the core; US2 (T011–T012) needs US1's plumbing; US3 (T013–T015)
+  needs US1.
+- Polish after US1–US3; T017 after T008.
+
+## Parallel opportunities
+
+- T001/T003 (core tests) and T005 (SSE tests) are independent.
+- T007, T009, T011, T013 write different test files and can run together.
+
+## Requirement coverage
+
+| Tasks | Requirements |
+|-------|--------------|
+| T001–T004 | FR-003, FR-004, FR-005, FR-006, FR-007, FR-016 |
+| T005–T008 | FR-001, FR-002, FR-003, FR-008, FR-009, FR-013 |
+| T009–T010 | FR-004, FR-009 |
+| T011–T012 | FR-003, FR-006, FR-007 |
+| T013–T015 | FR-010, FR-011, FR-012, FR-014, FR-015, FR-018 |
+| T016 | FR-017, FR-018 |
+| T017 | SC-007 |
+| T018 | constitution XI |

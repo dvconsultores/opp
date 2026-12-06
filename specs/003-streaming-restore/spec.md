@@ -228,6 +228,9 @@ that no declared value appears anywhere.
   connection before it would have replied.
 - **SC-006**: The README documents streaming usage, on-the-fly restore and the non-JSON
   event limitation; the status note names Docker 004 and audio 005 as planned.
+- **SC-007**: Per-event added latency: in a release build, the p95 of the time between a
+  scripted event leaving the mock and the caller reading it through OPP is under 5 ms
+  over 100 events.
 
 ## Assumptions
 
