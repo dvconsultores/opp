@@ -55,7 +55,7 @@ Toward the upstream, only:
 |--------|-------|
 | `Authorization` | the caller's value, unchanged, when sent |
 | `Content-Type` | `application/json` (OPP re-serializes the body) |
-| `Accept` | the caller's value, when sent |
+| `Accept` | the caller's value when present, otherwise `application/json` |
 
 Toward the caller, only the status and:
 

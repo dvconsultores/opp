@@ -132,3 +132,23 @@ is off.
 - **Consequences**: the build stage needs cmake and a C compiler (`aws-lc-sys` 0.47.0
   ships `CMakeLists.txt`); the runtime image must ship CA certificates (note for 004),
   otherwise every https upstream fails with `upstream_unreachable`.
+
+## R12. reqwest default headers and proxy environment
+
+- **Verified 2026-12-06**: `ClientBuilder::new` seeds `accept: */*`
+  (`reqwest-0.13.5/src/async_impl/client.rs:285`); `default_headers` merges into that map
+  (`:1172–1176`); at execute time the defaults are inserted into vacant request headers
+  (`:2631–2637`). No public API removes the seeded default, so an outbound request carries
+  `accept: */*` unless the caller sent an `Accept` — a conflict with FR-015, pending the
+  user's decision.
+- **Proxy environment**: `ClientBuilder::no_proxy()` (`client.rs:1436`) exists and is
+  used, so `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` (and lowercase variants) cannot divert
+  the upstream call. G2's test proves it from T017 onwards.
+- **Alternatives considered**: `default_headers(HeaderMap::new())` (does not remove the
+  seed); removing the header from a built `Request` before `Client::execute` (execute
+  re-inserts it into the now-vacant entry); a direct `hyper` client (new dependency,
+  requires approval).
+- **Resolution (user decision, 2026-12-06)**: OPP always sets `Accept` explicitly — the
+  caller's value when present, otherwise `application/json` — so the library default
+  never applies. FR-015, contracts/http.md, plan D8 and the G1 test were amended.
+

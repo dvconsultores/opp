@@ -37,7 +37,7 @@ and must fail before their implementation task.
 
 ## Phase 1: Setup (workspace and server skeleton)
 
-- [ ] T001 Create the workspace (D1, D24): add `[workspace] members = ["server"]`,
+- [x] T001 Create the workspace (D1, D24): add `[workspace] members = ["server"]`,
       `resolver = "2"` to the root `Cargo.toml` (package `opp` unchanged), create
       `server/Cargo.toml` (`opp-server`, `[[bin]] name = "opp"`, dependencies exactly
       `opp = { path = ".." }`, `axum = "0.8"`, tokio 1 with
@@ -47,7 +47,7 @@ and must fail before their implementation task.
       `log = "0.4"`), and `server/src/main.rs` stub. DoD: `cargo build` builds both
       packages; `cargo tree -p opp` shows only serde_json/zeroize/getrandom; `cargo tree
       -p opp-server` shows no tower-http, uuid, url, anyhow or tracing-subscriber.
-- [ ] T002 [P] Create the server module skeleton (`config.rs`, `app.rs`, `chat.rs`,
+- [x] T002 [P] Create the server module skeleton (`config.rs`, `app.rs`, `chat.rs`,
       `upstream.rs`, `error.rs`, `logging.rs`) wired from `main.rs`, and
       `server/tests/common/mod.rs` with the mock upstream (axum on `127.0.0.1:0`,
       records headers/body, scripts replies, D20), the test client, a settings builder
@@ -58,18 +58,18 @@ and must fail before their implementation task.
 
 ## Phase 2: Foundational (blocking prerequisites)
 
-- [ ] T003 [P] Write the core tests for FR-008 in `tests/marker_without_map.rs` (D10):
+- [x] T003 [P] Write the core tests for FR-008 in `tests/marker_without_map.rs` (D10):
       `marker_in_message_rejected_with_position`,
       `marker_in_tool_arguments_rejected_with_position`,
       `marker_under_other_key_rejected_without_position`,
       `unterminated_marker_is_plain_text`, `no_marker_body_unchanged`. DoD: tests
       compile and fail.
-- [ ] T004 Implement the FR-008 fix in `src/mask.rs` (D10): with `x-opp` absent, scan the
+- [x] T004 Implement the FR-008 fix in `src/mask.rs` (D10): with `x-opp` absent, scan the
       body strings using the root-only `messages` rule; the first `{{opp:data:` with a
       closing `}}` yields `UnknownBlock` — `Message(k)` when under root message `k`,
       otherwise no position — and no marker returns the body unchanged. DoD: T003 passes;
       no other core file changes; the full core suite stays green.
-- [ ] T005 [P] Implement `server/src/config.rs` (D4, D5): `Settings::from_env` with every
+- [x] T005 [P] Implement `server/src/config.rs` (D4, D5): `Settings::from_env` with every
       variable, default, empty-is-invalid, the URL rules and the error type rendered as
       `opp: invalid value for <VAR>: <reason>`; unit tests for each variable, the
       defaults and the URL matrix (https, internal http hosts, single-label host, user
@@ -78,10 +78,10 @@ and must fail before their implementation task.
       `Configuration.max_upstream_body_bytes`, `Configuration.upstream_timeout_secs`,
       `Configuration.strict_fields` and `Configuration.log_level` from data-model.md.
       DoD: unit tests pass; a message never contains a value.
-- [ ] T006 [P] Implement `server/src/error.rs` (D14): the codes, statuses and fixed
+- [x] T006 [P] Implement `server/src/error.rs` (D14): the codes, statuses and fixed
       messages of contracts/http.md and the error-body builder; unit tests per code and
       per body shape. DoD: unit tests pass; bodies match the contract exactly.
-- [ ] T007 [P] Implement `server/src/logging.rs` (D3, D17): the hand-made
+- [x] T007 [P] Implement `server/src/logging.rs` (D3, D17): the hand-made
       `tracing::Subscriber` (enabled only for `opp` targets, JSON `line` field, one
       object per line) and the `RequestLog` guard (`finish(status)`, `Drop` emits 499);
       unit tests for the schema keys, target filtering and the guard. DoD: unit tests
@@ -101,19 +101,19 @@ and must fail before their implementation task.
 **Independent Test**: the mock upstream receives no declared value anywhere; the caller
 receives the reply with real values.
 
-- [ ] T008 [P] [US1] Write `server/tests/proxy_leak.rs` (D21):
+- [x] T008 [P] [US1] Write `server/tests/proxy_leak.rs` (D21):
       `no_declared_value_in_outbound_bytes` (request line, every received header and the
       received body), `multi_turn_history_masked`, `tool_arguments_masked`,
       `contained_values_masked`, `repeated_values_masked`, `data_block_masked`,
       `declared_value_in_custom_header_is_dropped`. DoD: tests compile and fail.
-- [ ] T009 [P] [US1] Write `server/tests/proxy_headers.rs`
+- [x] T009 [P] [US1] Write `server/tests/proxy_headers.rs`
       (`header_allowlist_both_directions`) and `server/tests/proxy_restore.rs`
       (`response_is_restored`). DoD: tests compile and fail.
-- [ ] T010 [P] [US1] Write `server/tests/proxy_concurrency.rs`
+- [x] T010 [P] [US1] Write `server/tests/proxy_concurrency.rs`
       (`concurrent_maps_do_not_mix`): 50 concurrent requests with distinct maps; the mock
       echoes each masked user message; every reply must contain its own real values and
       no other request's values or placeholders. DoD: test compiles and fails.
-- [ ] T011 [US1] Implement the valid-request path: `chat.rs` (body bytes, JSON parse,
+- [x] T011 [US1] Implement the valid-request path: `chat.rs` (body bytes, JSON parse,
       `mask_request`), `upstream.rs` (client, target URL D5, allowlisted headers D8,
       2xx restore D12), `app.rs` (router, state, handler) and `main.rs` wiring (bind,
       serve). The `Masked` value is owned by the handler scope so the mapping is dropped

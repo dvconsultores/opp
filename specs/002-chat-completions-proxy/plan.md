@@ -151,7 +151,15 @@ D14. Nothing is forwarded.
 `redirect(redirect::Policy::none())` and no client-level timeout (D9 owns the deadline).
 Body bytes are `serde_json::to_vec(&masked.body)`. Outbound headers: `Authorization`
 copied verbatim when present, `Content-Type: application/json`, `Accept` copied when
-present. No other header is sent; reqwest's default headers are disabled.
+present. `Accept` is the caller's value when present, otherwise `application/json`, so
+reqwest's vacant-header default never applies. No other header is sent.
+
+Verified 2026-12-06: reqwest seeds `accept: */*` into the client defaults
+(`client.rs:285`) and applies them at execute time into vacant request headers
+(`client.rs:2631–2637`); `default_headers` only merges (`client.rs:1172–1176`). No public
+API removes the seeded default, so the upstream request carries `accept: */*` when the
+caller sent none — this conflicts with FR-015 and is an open question for the user. The
+client also sets `.no_proxy()`, so proxy environment variables are ignored.
 
 **D9. Timeout.** `tokio::time::timeout(OPP_UPSTREAM_TIMEOUT_SECS, exchange)` wraps the
 whole exchange: send, response headers and reading the body to the end. Elapsed → 504
@@ -185,6 +193,10 @@ upstream `Content-Type` when present, nothing added, no restore.
 **D13. Response headers.** Only `Content-Type` is copied to the caller. Framing headers
 (`content-length`, `transfer-encoding`) are written by the HTTP layer and are not upstream
 headers; nothing else is copied (cookies, rate-limit headers, `Server`, dates).
+
+Verified 2026-12-06: a restored reply reaches the caller with exactly `content-type`,
+`content-length` and a hyper-generated `date`; the upstream's distinctive `date`,
+`server`, `set-cookie` and rate-limit headers do not pass through.
 
 **D14. Error bodies.** Shape from `specs/001-masking-core/contracts/x-opp.md`:
 `{"error":{"type":"opp_error","code":…,"message":…,"position":…}}`, `position` omitted

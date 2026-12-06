@@ -284,8 +284,8 @@ fixture value and no `Authorization` value.
 
 - **FR-015**: Toward the upstream, OPP MUST send only `Authorization` (unchanged, when the
   caller sent one), `Content-Type: application/json` (OPP re-serializes the body) and
-  `Accept` (when the caller sent one). Every other request header MUST be dropped,
-  including cookies and forwarding headers.
+  `Accept` (the caller's value when present, otherwise `application/json`). Every other
+  request header MUST be dropped, including cookies and forwarding headers.
 - **FR-016**: Toward the caller, OPP MUST return only the status code and `Content-Type`.
   Every other upstream response header MUST be dropped, including cookies and rate-limit
   headers.
@@ -415,8 +415,8 @@ fixture value and no `Authorization` value.
   timeout (non-streaming completions can take a minute). `OPP_STRICT_FIELDS` defaults to
   `false` because strict mode is off by default in the constitution.
 - **Header details**: `Content-Type` toward the upstream is always `application/json`;
-  `Accept` is forwarded only when present; duplicate allowlisted headers are forwarded as
-  a single value. Relayed non-2xx replies keep the upstream's `Content-Type` when it has
+  `Accept` is the caller's value when present, otherwise `application/json`; duplicate
+  allowlisted headers are forwarded as a single value. Relayed non-2xx replies keep the upstream's `Content-Type` when it has
   one.
 - **Error body shape**: reused from `specs/001-masking-core/contracts/x-opp.md`; messages
   are fixed per code. Proxy-level codes have no `position`.
