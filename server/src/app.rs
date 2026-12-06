@@ -5,9 +5,9 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{header, HeaderValue};
 use axum::response::Response;
 
-use crate::logging::{RequestLog, RequestMeta};
-use axum::extract::Request;
-use axum::middleware::{from_fn, Next};
+use crate::logging::{RequestLog, RequestMeta, StreamHandover};
+use axum::extract::{Request, State};
+use axum::middleware::{from_fn_with_state, Next};
 use axum::routing::{get, post};
 use axum::Router;
 
@@ -36,13 +36,14 @@ impl AppState {
 /// The router: the two endpoints, 404 and 405 fallbacks, and the body limit (D15).
 pub fn router(state: AppState) -> Router {
     let max_body = state.settings.max_body_bytes;
+    let logging_state = state.clone();
     Router::new()
         .route("/v1/chat/completions", post(crate::chat::handler))
         .route("/healthz", get(health).head(method_not_allowed))
         .method_not_allowed_fallback(method_not_allowed)
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(max_body))
-        .layer(from_fn(request_logging))
+        .layer(from_fn_with_state(logging_state, request_logging))
         .with_state(state)
 }
 
@@ -64,28 +65,39 @@ async fn method_not_allowed() -> Response {
 }
 
 /// The D17 log line: one per request received, including fallbacks and rejections.
-async fn request_logging(request: Request, next: Next) -> Response {
+async fn request_logging(
+    State(_state): State<AppState>,
+    mut request: Request,
+    next: Next,
+) -> Response {
     // A failed id still produces one line (id all zeros, status 500) and a fixed 500.
     let id = crate::logging::request_id();
     let id_failed = id.is_none();
-    let mut log = RequestLog::new(id.unwrap_or_else(|| crate::logging::FALLBACK_ID.to_string()));
+    let slot = StreamHandover(std::sync::Arc::new(std::sync::Mutex::new(Some(
+        RequestLog::new(id.unwrap_or_else(|| crate::logging::FALLBACK_ID.to_string())),
+    ))));
+    request.extensions_mut().insert(slot.clone());
     let response = if id_failed {
         crate::error::fixed_response(crate::error::MASKING_FAILED)
     } else {
         next.run(request).await
     };
-    if let Some(meta) = response.extensions().get::<RequestMeta>() {
-        log.set_req_bytes(meta.req_bytes);
-        if let Some(counts) = meta.counts {
-            log.set_counts(counts);
+    // `None` means a streaming handler took the guard and owns the line (003 D3).
+    let leftover = slot.0.lock().ok().and_then(|mut guard| guard.take());
+    if let Some(mut log) = leftover {
+        if let Some(meta) = response.extensions().get::<RequestMeta>() {
+            log.set_req_bytes(meta.req_bytes);
+            if let Some(counts) = meta.counts {
+                log.set_counts(counts);
+            }
+            if let Some(host) = &meta.upstream_host {
+                log.set_upstream_host(host);
+            }
         }
-        if let Some(host) = &meta.upstream_host {
-            log.set_upstream_host(host);
-        }
+        let res_bytes = response.body().size_hint().exact().unwrap_or(0) as usize;
+        log.set_res_bytes(res_bytes);
+        let status = response.status().as_u16();
+        log.finish(status);
     }
-    let res_bytes = response.body().size_hint().exact().unwrap_or(0) as usize;
-    log.set_res_bytes(res_bytes);
-    let status = response.status().as_u16();
-    log.finish(status);
     response
 }
