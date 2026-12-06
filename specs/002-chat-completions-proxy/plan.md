@@ -244,7 +244,8 @@ do not work around it.
 one info JSON line (pinned in contracts/http.md). When the bind address is not loopback,
 log one warn JSON line whose `message` is the exact text in contracts/http.md. Serve with
 `axum::serve(...).with_graceful_shutdown(sigterm())`: SIGTERM stops accepting, in-flight
-requests finish for up to `OPP_UPSTREAM_TIMEOUT_SECS`, then exit 0. Configuration errors
+requests finish for up to `OPP_UPSTREAM_TIMEOUT_SECS` plus 5 seconds, then exit 0
+regardless (a watchdog task performs the hard exit; narrowed 2026-12-06). Configuration errors
 print to stderr and exit 2; the core library path keeps its no-I/O rule.
 
 **D20. Mock upstream and client (tests).** Mock: an axum app on `127.0.0.1:0` recording

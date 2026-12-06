@@ -422,7 +422,8 @@ fixture value and no `Authorization` value.
   are fixed per code. Proxy-level codes have no `position`.
 - **Request id**: generated per request (opaque), never taken from a caller header.
 - **Shutdown**: on SIGTERM, OPP stops accepting connections, lets in-flight requests
-  finish for up to `OPP_UPSTREAM_TIMEOUT_SECS`, then exits 0.
+  finish for up to `OPP_UPSTREAM_TIMEOUT_SECS` plus 5 seconds, then exits 0 regardless.
+  (Clarified 2026-12-06; before: "for up to `OPP_UPSTREAM_TIMEOUT_SECS`, then exits 0".)
 - **The core fix for FR-008** is implemented as part of this spec's work; no 001 document
   changes because `data-model.md` already requires the rejection.
 - **No new runtime dependency** is expected beyond the stack Principle XI names. If the

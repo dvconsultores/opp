@@ -113,6 +113,29 @@ pub fn log_line(level: Level, line: &str) {
     }
 }
 
+/// Per-request data the handler attaches to its response for the log line (D17).
+#[derive(Clone, Debug, Default)]
+pub struct RequestMeta {
+    /// Request body bytes read from the caller.
+    pub req_bytes: usize,
+    /// Core counts, when masking ran.
+    pub counts: Option<opp::Counts>,
+    /// Upstream host, when a call was attempted.
+    pub upstream_host: Option<String>,
+}
+
+/// 16 lowercase hex characters from 8 random bytes (D16); `None` on failure.
+pub fn request_id() -> Option<String> {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).ok()?;
+    let mut id = String::with_capacity(16);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(id, "{byte:02x}");
+    }
+    Some(id)
+}
+
 /// The fixed non-loopback warning message (contracts/http.md, FR-022).
 pub const NON_LOOPBACK_WARNING: &str = "OPP is bound to a non-loopback address. OPP must not be exposed to the public internet: run it on a private network behind a reverse proxy that handles TLS and access control.";
 

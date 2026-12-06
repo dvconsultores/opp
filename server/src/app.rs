@@ -1,9 +1,13 @@
 //! Router and application state (D15, FR-001–FR-004).
 
-use axum::body::Body;
+use axum::body::{Body, HttpBody as _};
 use axum::extract::DefaultBodyLimit;
 use axum::http::{header, HeaderValue};
 use axum::response::Response;
+
+use crate::logging::{RequestLog, RequestMeta};
+use axum::extract::Request;
+use axum::middleware::{from_fn, Next};
 use axum::routing::{get, post};
 use axum::Router;
 
@@ -38,6 +42,7 @@ pub fn router(state: AppState) -> Router {
         .method_not_allowed_fallback(method_not_allowed)
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(max_body))
+        .layer(from_fn(request_logging))
         .with_state(state)
 }
 
@@ -56,4 +61,27 @@ async fn not_found() -> Response {
 
 async fn method_not_allowed() -> Response {
     crate::error::fixed_response(crate::error::METHOD_NOT_ALLOWED)
+}
+
+/// The D17 log line: one per request received, including fallbacks and rejections.
+async fn request_logging(request: Request, next: Next) -> Response {
+    let Some(id) = crate::logging::request_id() else {
+        return crate::error::fixed_response(crate::error::MASKING_FAILED);
+    };
+    let mut log = RequestLog::new(id);
+    let response = next.run(request).await;
+    if let Some(meta) = response.extensions().get::<RequestMeta>() {
+        log.set_req_bytes(meta.req_bytes);
+        if let Some(counts) = meta.counts {
+            log.set_counts(counts);
+        }
+        if let Some(host) = &meta.upstream_host {
+            log.set_upstream_host(host);
+        }
+    }
+    let res_bytes = response.body().size_hint().exact().unwrap_or(0) as usize;
+    log.set_res_bytes(res_bytes);
+    let status = response.status().as_u16();
+    log.finish(status);
+    response
 }

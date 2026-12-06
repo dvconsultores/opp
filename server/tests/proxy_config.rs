@@ -203,3 +203,72 @@ async fn wait_for_port(addr: &str) {
         tokio::task::yield_now().await;
     }
 }
+
+#[tokio::test]
+async fn bind_failure_is_reported() {
+    // Occupy a port so OPP cannot bind to it.
+    let occupied = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = occupied.local_addr().expect("addr").port();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_opp"))
+        .env("OPP_BIND", format!("127.0.0.1:{port}"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn opp");
+    let mut stderr = child.stderr.take().expect("stderr");
+    let status = tokio::task::spawn_blocking(move || {
+        use std::io::Read;
+        let status = child.wait().expect("wait");
+        let mut text = String::new();
+        let _ = stderr.read_to_string(&mut text);
+        (status, text)
+    })
+    .await
+    .expect("join");
+    drop(occupied);
+    assert_eq!(status.0.code(), Some(1), "stderr: {}", status.1);
+    assert_eq!(status.1, "opp: cannot listen on OPP_BIND\n", "stderr");
+}
+
+#[tokio::test]
+async fn sigterm_with_stalled_client_exits_in_time() {
+    let opp = Opp::spawn(&[
+        ("OPP_BIND", "127.0.0.1:0".to_string()),
+        ("OPP_UPSTREAM_TIMEOUT_SECS", "1".to_string()),
+    ]);
+    let startup = opp
+        .next_line(Duration::from_secs(5))
+        .await
+        .expect("startup line");
+    let value: serde_json::Value = serde_json::from_str(&startup).expect("startup json");
+    let bind = value["bind"].as_str().expect("bind").to_string();
+
+    // A client that sends headers and half the body, then stalls.
+    use tokio::io::AsyncWriteExt;
+    let mut stream = tokio::net::TcpStream::connect(&bind)
+        .await
+        .expect("connect opp");
+    let head = "POST /v1/chat/completions HTTP/1.1\r\nHost: opp\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"messages\":";
+    stream.write_all(head.as_bytes()).await.expect("write head");
+
+    let pid = opp.child.id().to_string();
+    let kill = Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .expect("send SIGTERM");
+    assert!(kill.success());
+    let started = Instant::now();
+    let exit = tokio::time::timeout(
+        Duration::from_secs(8),
+        tokio::task::spawn_blocking(move || {
+            let mut child = opp.child;
+            child.wait().ok().and_then(|status| status.code())
+        }),
+    )
+    .await
+    .expect("exit within 1 + 5 + 2 s")
+    .expect("join");
+    assert_eq!(exit, Some(0));
+    assert!(started.elapsed() <= Duration::from_secs(8));
+    drop(stream);
+}

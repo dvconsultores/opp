@@ -187,7 +187,7 @@ warns once.
 
 **Goal**: one JSON line per request received, no payloads, disconnect cancels upstream.
 
-- [ ] T020 [P] [US6] Write `server/tests/proxy_logs.rs` with the D22 capture
+- [x] T020 [P] [US6] Write `server/tests/proxy_logs.rs` with the D22 capture
       infrastructure (capturing subscriber with `attempted`/`emitted` buffers via
       `register_callsite → Interest::always()`; a test-only capturing `log` logger at
       `Trace`) and the tests `no_payload_in_logs`, `logs_never_contain_authorization`,
@@ -198,16 +198,16 @@ warns once.
       capturing `log` logger records at least one `reqwest` or `rustls` record during a
       full request, while the production sink (`emitted`) contains none of it and no
       fixture or `Authorization` value.
-- [ ] T021 [US6] Complete the logging wiring so every request received produces exactly
+- [x] T021 [US6] Complete the logging wiring so every request received produces exactly
       one D17 line (rejections, 404s, 405s, oversized bodies included) and only OPP
       events reach the sink. It emits the `Log line.*` fields of data-model.md with their
       presence rules (`Log line.upstream_host` only when an upstream call was attempted;
       the count fields only when masking ran). DoD: T020 passes.
-- [ ] T022 [P] [US6] Write `server/tests/proxy_disconnect.rs`
+- [x] T022 [P] [US6] Write `server/tests/proxy_disconnect.rs`
       (`client_disconnect_cancels_upstream`) with the raw-TCP mock of D18 (request head
       read, `connected` signal, EOF await, `closed` signal; the client closes after
       `connected`). DoD: test compiles and fails.
-- [ ] T023 [US6] Implement disconnect handling (D18): the `RequestLog` guard's `Drop`
+- [x] T023 [US6] Implement disconnect handling (D18): the `RequestLog` guard's `Drop`
       emits 499 and drops `Masked`; the reqwest future is dropped with the request. DoD:
       T022 passes. **If `client_disconnect_cancels_upstream` fails, stop and report; do
       not work around it.**
@@ -216,18 +216,18 @@ warns once.
 
 ## Phase 9: Polish and cross-cutting concerns
 
-- [ ] T024 [P] Update `README.md` (FR-023): curl, Python and Node examples; the
+- [x] T024 [P] Update `README.md` (FR-023): curl, Python and Node examples; the
       configuration table with every `OPP_` variable including `OPP_LOG_LEVEL`; the
       upstream version-path note (`https://api.openai.com/v1` versus
       `https://api.deepseek.com`); the status note (server exists; streaming `003`,
       Docker `004`, audio `005`). DoD: matches contracts/http.md; keeps the
       "what OPP protects and what it does not" section; no absolute claim.
-- [ ] T025 [P] Add `server/tests/proxy_perf.rs` with `#[ignore]`
+- [x] T025 [P] Add `server/tests/proxy_perf.rs` with `#[ignore]`
       `perf_proxy_001_workload` (SC-009): the 001 SC-006 workload (50 messages, 200
       declared values, a 1,000-row block) through OPP to a mock that replies at once, 100
       sequential requests, p95 of per-request wall time under 50 ms. DoD: `cargo test
       --release -- --ignored perf_proxy` passes and prints the p95.
-- [ ] T026 Final checks: `cargo fmt --check`; `cargo clippy --all-targets -- -D
+- [x] T026 Final checks: `cargo fmt --check`; `cargo clippy --all-targets -- -D
       warnings` for the workspace; `cargo test` (core and server); source grep across
       `src/` and `server/src/` for `unsafe`, `unwrap(`, `expect(`, `panic!`,
       `println!`, `eprintln!`, `dbg!`. DoD: all pass; the only non-test hit allowed is

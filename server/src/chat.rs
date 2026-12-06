@@ -1,7 +1,4 @@
 //! The chat-completions handler: parse, mask, forward, restore (D6, D7, D12).
-//!
-//! The body limit, the `stream` check and the failure classification are completed in
-//! T013 and T015; this task implements the valid-request path.
 
 use axum::body::{Body, Bytes};
 use axum::extract::rejection::BytesRejection;
@@ -12,6 +9,7 @@ use serde_json::Value;
 
 use crate::app::AppState;
 use crate::error;
+use crate::logging::RequestMeta;
 use crate::upstream;
 
 /// `POST /v1/chat/completions`.
@@ -22,38 +20,55 @@ pub async fn handler(
 ) -> Response {
     // The body limit is enforced while reading, before parsing (FR-005); a rejection
     // with status 413 is the configured limit, anything else is an unreadable body.
+    let declared = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0);
+    let mut meta = RequestMeta {
+        req_bytes: declared,
+        ..RequestMeta::default()
+    };
     let body = match body {
-        Ok(body) => body,
+        Ok(body) => {
+            meta.req_bytes = body.len();
+            body
+        }
         Err(rejection) => {
             let status = axum::response::IntoResponse::into_response(rejection).status();
-            return if status == StatusCode::PAYLOAD_TOO_LARGE {
-                error::fixed_response(error::BODY_TOO_LARGE)
-            } else {
-                error::fixed_response(error::INVALID_JSON)
-            };
+            return finish(
+                if status == StatusCode::PAYLOAD_TOO_LARGE {
+                    error::fixed_response(error::BODY_TOO_LARGE)
+                } else {
+                    error::fixed_response(error::INVALID_JSON)
+                },
+                meta,
+            );
         }
     };
     let value: Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
-        Err(_) => return error::fixed_response(error::INVALID_JSON),
+        Err(_) => return finish(error::fixed_response(error::INVALID_JSON), meta),
     };
     if value.get("stream").and_then(Value::as_bool) == Some(true) {
-        return error::fixed_response(error::STREAMING_NOT_SUPPORTED);
+        return finish(error::fixed_response(error::STREAMING_NOT_SUPPORTED), meta);
     }
     let settings = opp::Settings {
         strict_fields: state.settings.strict_fields,
     };
     let masked = match opp::mask_request(value, &settings) {
         Ok(masked) => masked,
-        Err(err) => return error::core_response(err),
+        Err(err) => return finish(error::core_response(err), meta),
     };
+    meta.counts = Some(masked.counts);
     let payload = match serde_json::to_vec(&masked.body) {
         Ok(payload) => payload,
-        Err(_) => return error::fixed_response(error::MASKING_FAILED),
+        Err(_) => return finish(error::fixed_response(error::MASKING_FAILED), meta),
     };
     let Some(endpoint) = state.settings.chat_endpoint() else {
-        return error::fixed_response(error::UPSTREAM_UNREACHABLE);
+        return finish(error::fixed_response(error::UPSTREAM_UNREACHABLE), meta);
     };
+    meta.upstream_host = endpoint.host_str().map(str::to_string);
     let mut request = state
         .client
         .post(endpoint)
@@ -84,28 +99,38 @@ pub async fn handler(
     };
     let (status, upstream_type, bytes) =
         match tokio::time::timeout(state.settings.upstream_timeout, exchange).await {
-            Err(_) => return error::fixed_response(error::UPSTREAM_TIMEOUT),
+            Err(_) => return finish(error::fixed_response(error::UPSTREAM_TIMEOUT), meta),
             Ok(Err(ExchangeError::TooLarge)) => {
-                return error::fixed_response(error::UPSTREAM_BODY_TOO_LARGE)
+                return finish(error::fixed_response(error::UPSTREAM_BODY_TOO_LARGE), meta)
             }
             Ok(Err(ExchangeError::Unreachable)) => {
-                return error::fixed_response(error::UPSTREAM_UNREACHABLE)
+                return finish(error::fixed_response(error::UPSTREAM_UNREACHABLE), meta)
             }
             Ok(Ok(exchange)) => exchange,
         };
     if !status.is_success() {
-        return relay(status, bytes, upstream_type);
+        return finish(relay(status, bytes, upstream_type), meta);
     }
     let mut value: Value = match serde_json::from_slice(&bytes) {
         Ok(value) => value,
-        Err(_) => return error::fixed_response(error::UPSTREAM_INVALID_RESPONSE),
+        Err(_) => {
+            return finish(
+                error::fixed_response(error::UPSTREAM_INVALID_RESPONSE),
+                meta,
+            )
+        }
     };
     let _ = opp::restore_response(&mut value, &masked.mapping);
     let restored = match serde_json::to_vec(&value) {
         Ok(restored) => restored,
-        Err(_) => return error::fixed_response(error::MASKING_FAILED),
+        Err(_) => return finish(error::fixed_response(error::MASKING_FAILED), meta),
     };
-    json_response(status, restored)
+    finish(json_response(status, restored), meta)
+}
+
+fn finish(mut response: Response, meta: RequestMeta) -> Response {
+    response.extensions_mut().insert(meta);
+    response
 }
 
 fn json_response(status: StatusCode, bytes: Vec<u8>) -> Response {

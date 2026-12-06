@@ -401,3 +401,158 @@ pub fn free_port() -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     listener.local_addr().expect("addr").port()
 }
+
+// ===== D22 log capture (T020/T022) =====
+
+use std::sync::OnceLock;
+
+/// Captured log activity: what the subscriber attempted, what it emitted, and what the
+/// test-only `log` logger saw.
+#[derive(Clone)]
+pub struct Capture {
+    /// Every event the subscriber saw, `target:level`.
+    pub attempted: Arc<Mutex<Vec<String>>>,
+    /// Every OPP log line (the `line` field), as JSON text.
+    pub emitted: Arc<Mutex<Vec<String>>>,
+    /// Every record from the test-only `log` logger.
+    pub records: Arc<Mutex<Vec<String>>>,
+}
+
+impl Capture {
+    /// Clears the three buffers.
+    pub fn clear(&self) {
+        self.attempted.lock().expect("attempted").clear();
+        self.emitted.lock().expect("emitted").clear();
+        self.records.lock().expect("records").clear();
+    }
+
+    /// Events the subscriber attempted, `target:level`.
+    pub fn attempted(&self) -> Vec<String> {
+        self.attempted.lock().expect("attempted").clone()
+    }
+
+    /// OPP lines emitted.
+    pub fn emitted(&self) -> Vec<String> {
+        self.emitted.lock().expect("emitted").clone()
+    }
+
+    /// Records from the test `log` logger.
+    pub fn records(&self) -> Vec<String> {
+        self.records.lock().expect("records").clone()
+    }
+}
+
+static CAPTURE: OnceLock<Capture> = OnceLock::new();
+static LOG_RECORDS: OnceLock<Arc<Mutex<Vec<String>>>> = OnceLock::new();
+
+struct CapturingLogger;
+
+static LOGGER: CapturingLogger = CapturingLogger;
+
+impl log::Log for CapturingLogger {
+    fn enabled(&self, _metadata: &log::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        if let Some(records) = LOG_RECORDS.get() {
+            records.lock().expect("records").push(format!(
+                "{}:{}:{}",
+                record.target(),
+                record.level(),
+                record.args()
+            ));
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+struct CapturingSubscriber {
+    capture: Capture,
+}
+
+impl tracing::Subscriber for CapturingSubscriber {
+    fn enabled(&self, _metadata: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn register_callsite(
+        &self,
+        _metadata: &'static tracing::Metadata<'static>,
+    ) -> tracing::subscriber::Interest {
+        tracing::subscriber::Interest::always()
+    }
+
+    fn new_span(&self, _span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _span: &tracing::span::Id, _values: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        let metadata = event.metadata();
+        self.capture
+            .attempted
+            .lock()
+            .expect("attempted")
+            .push(format!("{}:{}", metadata.target(), metadata.level()));
+        if !metadata.target().starts_with("opp") {
+            return;
+        }
+        let mut visitor = LineCapture::default();
+        event.record(&mut visitor);
+        if let Some(line) = visitor.line {
+            self.capture.emitted.lock().expect("emitted").push(line);
+        }
+    }
+
+    fn enter(&self, _span: &tracing::span::Id) {}
+
+    fn exit(&self, _span: &tracing::span::Id) {}
+
+    fn max_level_hint(&self) -> Option<tracing::level_filters::LevelFilter> {
+        Some(tracing::level_filters::LevelFilter::TRACE)
+    }
+}
+
+#[derive(Default)]
+struct LineCapture {
+    line: Option<String>,
+}
+
+impl tracing::field::Visit for LineCapture {
+    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+        if field.name() == "line" {
+            self.line = Some(value.to_string());
+        }
+    }
+
+    fn record_debug(&mut self, _field: &tracing::field::Field, _value: &dyn std::fmt::Debug) {}
+}
+
+/// Installs the capturing subscriber (interest always) and the test `log` logger once.
+pub fn capture() -> &'static Capture {
+    CAPTURE.get_or_init(|| {
+        let capture = Capture {
+            attempted: Arc::new(Mutex::new(Vec::new())),
+            emitted: Arc::new(Mutex::new(Vec::new())),
+            records: Arc::new(Mutex::new(Vec::new())),
+        };
+        let _ = tracing::subscriber::set_global_default(CapturingSubscriber {
+            capture: capture.clone(),
+        });
+        let _ = LOG_RECORDS.set(capture.records.clone());
+        let _ = log::set_logger(&LOGGER);
+        log::set_max_level(log::LevelFilter::Trace);
+        capture
+    })
+}
+
+/// Serializes tests that share the global capture buffers.
+pub fn capture_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().expect("capture lock")
+}
