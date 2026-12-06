@@ -145,6 +145,17 @@ orchestrator instead.
 
 The container writes nothing, so `--read-only` works, and no capabilities are needed.
 
+## Publish the image
+
+`./deploy.sh` builds the image and pushes it to Docker Hub as `$OPP_IMAGE`
+(default `<DOCKER_USERNAME>/opp`) with the `latest` and `Cargo.toml` version tags:
+
+```bash
+cp .env.example .env    # fill in DOCKER_USERNAME and DOCKER_PASSWORD (gitignored)
+./deploy.sh             # pushes :latest and :0.1.0
+./deploy.sh --tag 0.1.1 # publishes an extra tag only
+```
+
 ## Deployment
 
 Run OPP on a private network, reached only by trusted backends, behind a reverse proxy
