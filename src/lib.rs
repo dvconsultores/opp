@@ -14,10 +14,12 @@ mod mapping;
 mod mask;
 mod placeholder;
 mod restore;
+mod stream;
 mod text;
 
 pub use error::{OppError, Position, Reason};
 pub use mapping::Mapping;
+pub use stream::{StreamField, StreamKey, StreamRestorer};
 
 /// Deployment settings that affect masking.
 #[derive(Debug, Clone, Copy, Default)]

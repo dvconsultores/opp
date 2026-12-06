@@ -2,19 +2,20 @@
 
 use axum::body::{Body, Bytes};
 use axum::extract::rejection::BytesRejection;
-use axum::extract::State;
+use axum::extract::{Extension, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use serde_json::Value;
 
 use crate::app::AppState;
 use crate::error;
-use crate::logging::RequestMeta;
+use crate::logging::{RequestMeta, StreamHandover};
 use crate::upstream;
 
 /// `POST /v1/chat/completions`.
 pub async fn handler(
     State(state): State<AppState>,
+    handover: Extension<StreamHandover>,
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
@@ -50,9 +51,6 @@ pub async fn handler(
         Ok(value) => value,
         Err(_) => return finish(error::fixed_response(error::INVALID_JSON), meta),
     };
-    if value.get("stream").and_then(Value::as_bool) == Some(true) {
-        return finish(error::fixed_response(error::STREAMING_NOT_SUPPORTED), meta);
-    }
     let settings = opp::Settings {
         strict_fields: state.settings.strict_fields,
     };
@@ -65,6 +63,18 @@ pub async fn handler(
         Ok(payload) => payload,
         Err(_) => return finish(error::fixed_response(error::MASKING_FAILED), meta),
     };
+    if masked.body.get("stream").and_then(Value::as_bool) == Some(true) {
+        return crate::stream::start(
+            &state.client,
+            &state.settings,
+            &headers,
+            payload,
+            masked,
+            &handover.0,
+            meta.req_bytes,
+        )
+        .await;
+    }
     let Some(endpoint) = state.settings.chat_endpoint() else {
         return finish(error::fixed_response(error::UPSTREAM_UNREACHABLE), meta);
     };

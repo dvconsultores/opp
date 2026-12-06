@@ -145,6 +145,17 @@ fn request_id_with(fill: impl FnOnce(&mut [u8]) -> bool) -> Option<String> {
     Some(id)
 }
 
+/// The request-log slot a streaming handler takes over (003 D3).
+#[derive(Clone)]
+pub struct StreamHandover(pub std::sync::Arc<std::sync::Mutex<Option<RequestLog>>>);
+
+impl StreamHandover {
+    /// Takes the guard; `None` once the stream body owns it.
+    pub fn take(&self) -> Option<RequestLog> {
+        self.0.lock().ok()?.take()
+    }
+}
+
 /// The fixed non-loopback warning message (contracts/http.md, FR-022).
 pub const NON_LOOPBACK_WARNING: &str = "OPP is bound to a non-loopback address. OPP must not be exposed to the public internet: run it on a private network behind a reverse proxy that handles TLS and access control.";
 

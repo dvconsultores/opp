@@ -51,17 +51,6 @@ async fn no_payload_in_logs() {
     .await;
     assert_eq!(response.status().as_u16(), 200);
 
-    let mut stream = json!({
-        "model": "deepseek-chat",
-        "messages": [{"role": "user", "content": "stream me"}],
-        "stream": true
-    });
-    stream["stream"] = json!(true);
-    assert_eq!(
-        post_chat(&pair.server, stream, &[]).await.status().as_u16(),
-        400
-    );
-
     assert_eq!(
         post_raw(&pair.server, b"not json".to_vec(), &[])
             .await
@@ -111,7 +100,7 @@ async fn no_payload_in_logs() {
     );
 
     let lines = capture.emitted();
-    assert_eq!(lines.len(), 7, "expected one line per request: {lines:#?}");
+    assert_eq!(lines.len(), 6, "expected one line per request: {lines:#?}");
     let values = parse_lines(&lines);
     for value in &values {
         for key in value.as_object().expect("object").keys() {
@@ -170,7 +159,7 @@ async fn no_payload_in_logs() {
         .attempted()
         .iter()
         .any(|event| event.starts_with("hyper")));
-    assert_eq!(capture.emitted().len(), 7);
+    assert_eq!(capture.emitted().len(), 6);
 }
 
 #[tokio::test]
@@ -248,4 +237,97 @@ async fn one_line_per_request_received() {
             assert!(value.get("upstream_host").is_none());
         }
     }
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn no_payload_in_logs_during_stream() {
+    let _guard = capture_lock();
+    let capture = capture();
+    capture.clear();
+    let reply = common::Reply::sse_from_body(|value: &serde_json::Value| {
+        let content = value["messages"][1]["content"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let arguments = value["messages"][2]["tool_calls"][0]["function"]["arguments"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let split = content.len() / 2;
+        let split = (0..=split)
+            .rev()
+            .find(|i| content.is_char_boundary(*i))
+            .unwrap_or(0);
+        let a_split = arguments.len() / 2;
+        let a_split = (0..=a_split)
+            .rev()
+            .find(|i| arguments.is_char_boundary(*i))
+            .unwrap_or(0);
+        vec![
+            stream_event(
+                &json!({"index":0,"delta":{"content":&content[..split]},"finish_reason":null}),
+            ),
+            stream_event(
+                &json!({"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":&arguments[..a_split]}}]},"finish_reason":null}),
+            ),
+            stream_event(
+                &json!({"index":0,"delta":{"content":&content[split..]},"finish_reason":null}),
+            ),
+            stream_event(
+                &json!({"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":&arguments[a_split..]}}]},"finish_reason":null}),
+            ),
+            stream_event(&json!({"index":0,"delta":{},"finish_reason":"stop"})),
+            "data: [DONE]\n\n".to_string(),
+        ]
+    });
+    let pair = common::start_pair(reply).await;
+    let body = json!({
+        "model": "deepseek-chat", "stream": true,
+        "messages": [
+            {"role": "system", "content": "You are helpful."},
+            {"role": "user", "content": "Hi Ana Ruiz"},
+            {"role": "assistant", "content": null, "tool_calls": [{
+                "id": "c", "type": "function",
+                "function": {"name": "lookup", "arguments": "{\"note\":\"Ana Ruiz\"}"}
+            }]}
+        ],
+        "x-opp": {"entities": [{"type": "EMPLOYEE", "value": "Ana Ruiz"}]}
+    });
+    let mut response = post_chat(
+        &pair.server,
+        body,
+        &[("authorization", "Bearer super-secret-token-xyz")],
+    )
+    .await;
+    let mut bytes = Vec::new();
+    while let Ok(Some(chunk)) = response.chunk().await {
+        bytes.extend_from_slice(&chunk);
+        if String::from_utf8_lossy(&bytes).contains("data: [DONE]") {
+            break;
+        }
+    }
+    let stream = String::from_utf8_lossy(&bytes);
+    assert!(stream.contains("Ana Ruiz"), "{stream}");
+    let lines = capture.emitted();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let line: serde_json::Value = serde_json::from_str(&lines[0]).expect("line");
+    assert_eq!(line["status"], 200);
+    let text = lines[0].to_lowercase();
+    for leaked in [
+        "ana ruiz",
+        "super-secret",
+        "authorization",
+        "data:",
+        "choices",
+    ] {
+        assert!(!text.contains(leaked), "{leaked} reached the log: {text}");
+    }
+}
+
+fn stream_event(choice: &serde_json::Value) -> String {
+    format!(
+        "data: {}\n\n",
+        json!({"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[choice]})
+    )
 }

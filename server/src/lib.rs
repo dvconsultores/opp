@@ -8,6 +8,8 @@ pub mod chat;
 pub mod config;
 pub mod error;
 pub mod logging;
+pub mod sse;
+pub mod stream;
 pub mod upstream;
 
 pub use config::Settings;
