@@ -12,10 +12,8 @@ OPP replaces them with typed placeholders before the request goes upstream, and 
 the real values back in the response. OPP knows nothing about any specific domain: the
 caller declares the entity types and the values on every request.
 
-**Status.** The server supports streaming (spec `003`): a Rust core plus one `opp`
-binary that serves `POST /v1/chat/completions` and `GET /healthz`, and restores streamed
-answers on the fly. The Docker image is planned in spec `004` and audio transcription
-relay in spec `005`. OPP is stateless and
+**Status.** OPP is a Rust core, one `opp` binary and a distroless container image (spec
+`004`); audio transcription relay is planned in spec `005`. OPP is stateless and
 memory-only: no database, no cache, no telemetry and no API key of its own. It performs no
 authentication and has no rate limiting.
 
@@ -381,9 +379,10 @@ It does not protect:
 
 ## Specs
 
-Done: `001` (masking core), `002` (chat proxy), `003` (streaming restore).
+Done: `001` (masking core), `002` (chat proxy), `003` (streaming restore), `004` (Docker
+image).
 
-Planned: `004` (Docker image), `005` (audio transcription relay).
+Planned: `005` (audio transcription relay).
 
 ## License
 

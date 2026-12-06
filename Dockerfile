@@ -2,10 +2,8 @@
 # Builder: pinned by tag and digest (like the runtime); updating either pin is deliberate.
 FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS builder
 WORKDIR /app
-# Only what the build needs; cmake is deliberately absent (verified on x86_64 Linux glibc).
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential pkg-config \
-    && rm -rf /var/lib/apt/lists/*
+# The rust:bookworm image ships gcc, make and pkg-config; cmake is not needed
+# (verified on x86_64 Linux glibc).
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY src ./src
 COPY server ./server

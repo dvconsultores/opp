@@ -12,6 +12,16 @@ Do not open a public issue for a vulnerability. There is no email address for re
 
 Only the latest `main` is supported.
 
+## What to include in a report
+
+- the commit or image digest you tested;
+- steps to reproduce;
+- a minimal request;
+- expected versus actual result.
+
+**reproduce with invented data only. Never include real personal data, real API keys or
+captured production traffic in a report; a report must not become a leak itself.**
+
 ## What counts as a vulnerability
 
 - A masking bypass: a declared value reaches the upstream request (message content,
