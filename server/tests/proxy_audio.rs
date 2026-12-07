@@ -347,3 +347,23 @@ async fn disconnect_mid_transcription_cancels_upstream() {
         tokio::task::yield_now().await;
     }
 }
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn multipart_content_type_is_case_insensitive() {
+    let _guard = capture_lock();
+    let (chat, transcription, server) =
+        start_pair_audio(Reply::json(r#"{"text":"hi"}"#), |_| {}).await;
+    let mut request = common::client()
+        .post(common::url(&server, "/v1/audio/transcriptions"))
+        .header(
+            "content-type",
+            "Multipart/Form-Data; boundary=opp-boundary-xyz",
+        )
+        .body(audio_body(b"RIFF", "p"));
+    let response = request.send().await.expect("send");
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(transcription.captured().len(), 1);
+    assert_chat_zero(&chat);
+    let _ = request;
+}
