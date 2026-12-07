@@ -15,3 +15,6 @@ target/
 
 # Local secrets (never commit)
 .env
+
+# Local offline cargo home (copied from target/cargo-home; never commit)
+.cargo-home/

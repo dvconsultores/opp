@@ -70,6 +70,9 @@ minimum product. Continue with Phases 5–8 when the user says so.
   is finished, merge it into `develop` with `--no-ff`.
 - Do not create docker-compose files or GitHub Actions (`.github/workflows/`) until the
   user asks.
+- Cargo runs offline against a repo-local cargo home:
+  `CARGO_HOME=/home/andres/vsCodeProjects/Opp/.cargo-home CARGO_NET_OFFLINE=true`, and every
+  cargo command passes `--locked --offline`. Never use the network, never edit `Cargo.lock`.
 - Stage explicit paths only. Never use `git add -A`, `git add .` or `git commit -a`.
   Before every commit, show `git diff --cached --name-only` and confirm that no `.env*`
   file (other than `.env.example`), key, log or build output is staged.
