@@ -36,9 +36,14 @@ impl AppState {
 /// The router: the two endpoints, 404 and 405 fallbacks, and the body limit (D15).
 pub fn router(state: AppState) -> Router {
     let max_body = state.settings.max_body_bytes;
+    let max_audio = state.settings.max_audio_bytes;
     let logging_state = state.clone();
     Router::new()
         .route("/v1/chat/completions", post(crate::chat::handler))
+        .route(
+            "/v1/audio/transcriptions",
+            post(crate::audio::handler).layer(DefaultBodyLimit::max(max_audio)),
+        )
         .route("/healthz", get(health).head(method_not_allowed))
         .method_not_allowed_fallback(method_not_allowed)
         .fallback(not_found)

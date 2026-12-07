@@ -74,6 +74,24 @@ pub const METHOD_NOT_ALLOWED: Fixed = Fixed {
     code: "method_not_allowed",
     message: "method not allowed for this endpoint",
 };
+/// Audio transcription is not configured.
+pub const TRANSCRIPTION_NOT_CONFIGURED: Fixed = Fixed {
+    status: 503,
+    code: "transcription_not_configured",
+    message: "audio transcription is not configured",
+};
+/// Audio over the configured limit.
+pub const AUDIO_TOO_LARGE: Fixed = Fixed {
+    status: 413,
+    code: "audio_too_large",
+    message: "audio exceeds the configured limit",
+};
+/// Not a multipart form-data request.
+pub const INVALID_AUDIO_REQUEST: Fixed = Fixed {
+    status: 400,
+    code: "invalid_audio_request",
+    message: "audio requests must be multipart form-data with a boundary",
+};
 /// Request id generation failed (the only 500).
 pub const MASKING_FAILED: Fixed = Fixed {
     status: 500,
@@ -142,7 +160,7 @@ mod tests {
 
     #[test]
     fn every_fixed_code_matches_the_contract() {
-        let table: [(Fixed, u16, &str, &str); 10] = [
+        let table: [(Fixed, u16, &str, &str); 13] = [
             (
                 BODY_TOO_LARGE,
                 413,
@@ -197,6 +215,24 @@ mod tests {
                 500,
                 "masking_failed",
                 "masking could not be completed; nothing was forwarded",
+            ),
+            (
+                TRANSCRIPTION_NOT_CONFIGURED,
+                503,
+                "transcription_not_configured",
+                "audio transcription is not configured",
+            ),
+            (
+                AUDIO_TOO_LARGE,
+                413,
+                "audio_too_large",
+                "audio exceeds the configured limit",
+            ),
+            (
+                INVALID_AUDIO_REQUEST,
+                400,
+                "invalid_audio_request",
+                "audio requests must be multipart form-data with a boundary",
             ),
         ];
         for (fixed, status, code, message) in table {

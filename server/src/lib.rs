@@ -4,6 +4,7 @@
 //! `main.rs` validates configuration, installs logging and calls it (T017).
 
 pub mod app;
+pub mod audio;
 pub mod chat;
 pub mod config;
 pub mod error;
