@@ -67,6 +67,10 @@ minimum product. Continue with Phases 5–8 when the user says so.
 - Commit directly to `develop`; don't create feature branches. Only `main` and `develop`
   exist on GitHub. `main` receives releases from `develop` through a pull request with a
   standard merge commit (`./create-pr.sh`), and only when the user says so.
+- Releases (`develop` → `main` PRs) merged through the GitHub website or API are signed
+  with the account's email unless GitHub's "Keep my email addresses private" setting is
+  on. Confirm with the user that it's on before any web/API merge; otherwise merge
+  locally with the noreply identity and push.
 - Do not create docker-compose files or GitHub Actions (`.github/workflows/`) until the
   user asks.
 - Cargo runs offline against a repo-local cargo home:
