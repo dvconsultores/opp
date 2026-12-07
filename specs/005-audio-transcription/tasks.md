@@ -18,6 +18,10 @@
       unchanged; `chat_key_never_reaches_transcription` (with/without the X-OPP header);
       `audio_never_reaches_chat_upstream`; limit at/one over; timeout; disconnect. DoD:
       tests compile and fail.
+- [ ] T004b (moved before implementation) Write `no_audio_or_transcript_in_logs` in the
+      same test file: a distinctive audio byte pattern, a distinctive transcript text, a
+      distinctive `prompt` value and both credential headers must not appear in the D22
+      log capture. DoD: fails (or does not compile) before T005.
 - [ ] T005 Implement `server/src/audio.rs` and the route with the route-specific limit,
       headers, timeout and reply relay. DoD: T004 passes.
 - [ ] T006 Add startup `transcription_host`, the external-host warning and the shutdown
@@ -27,8 +31,6 @@
 
 - [ ] T007 README voice section, config table rows, error codes, status and shutdown
       wording (D10).
-- [ ] T008 `no_audio_or_transcript_in_logs` (distinctive audio pattern, transcript text,
-      prompt value) with the D22 capture. DoD: test passes.
 - [ ] T009 Final checks: fmt, clippy, `cargo test --workspace`, source grep, tree check.
 - [ ] T010 Merge into `develop` with `--no-ff`, run tests, push develop, delete the local
       branch with `-d`.
