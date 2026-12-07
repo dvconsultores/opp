@@ -24,7 +24,7 @@
       log capture. DoD: fails (or does not compile) before T005.
 - [x] T005 Implement `server/src/audio.rs` and the route with the route-specific limit,
       headers, timeout and reply relay. DoD: T004 passes.
-- [ ] T006 Add startup `transcription_host`, the external-host warning and the shutdown
+- [x] T006 Add startup `transcription_host`, the external-host warning and the shutdown
       deadline (D7, D8); tests for the warning and the deadline. DoD: tests pass.
 
 ## Phase 3: Documentation and close

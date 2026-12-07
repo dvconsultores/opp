@@ -235,6 +235,7 @@ async fn sigterm_with_stalled_client_exits_in_time() {
     let opp = Opp::spawn(&[
         ("OPP_BIND", "127.0.0.1:0".to_string()),
         ("OPP_UPSTREAM_TIMEOUT_SECS", "1".to_string()),
+        ("OPP_TRANSCRIPTION_TIMEOUT_SECS", "1".to_string()),
     ]);
     let startup = opp
         .next_line(Duration::from_secs(5))
@@ -390,7 +391,7 @@ async fn sigterm_with_in_flight_transcription_exits_in_time() {
             .await
     });
     let deadline = Instant::now() + Duration::from_secs(5);
-    while mock.captured().len() < 1 {
+    while mock.captured().is_empty() {
         assert!(Instant::now() < deadline, "the mock was not reached");
         tokio::task::yield_now().await;
     }

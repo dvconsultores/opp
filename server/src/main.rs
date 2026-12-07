@@ -37,7 +37,10 @@ async fn run(settings: Settings) {
     // right after the startup line is caught and the process exits 0 (T016/T017).
     #[cfg(unix)]
     let term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
-    let shutdown_grace = settings.upstream_timeout + Duration::from_secs(5);
+    let shutdown_grace = settings
+        .upstream_timeout
+        .max(settings.transcription_timeout)
+        + Duration::from_secs(5);
     let listener = match tokio::net::TcpListener::bind(settings.bind).await {
         Ok(listener) => listener,
         Err(_) => fatal("opp: cannot listen on OPP_BIND", 1),
@@ -52,10 +55,18 @@ async fn run(settings: Settings) {
         .unwrap_or_default();
     logging::log_line(
         Level::INFO,
-        &logging::startup_line(&bind, &upstream_host, settings.log_level),
+        &logging::startup_line(
+            &bind,
+            &upstream_host,
+            settings.transcription_host().as_deref(),
+            settings.log_level,
+        ),
     );
     if !bind.ip().is_loopback() {
         logging::log_line(Level::WARN, &logging::warning_line());
+    }
+    if settings.transcription_is_external() {
+        logging::log_line(Level::WARN, &logging::transcription_warning_line());
     }
     let state = match opp_server::app::AppState::new(settings) {
         Ok(state) => state,

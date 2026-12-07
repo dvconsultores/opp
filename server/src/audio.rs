@@ -36,7 +36,10 @@ pub async fn handler(
     let Some(content_type) = headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
-        .filter(|value| value.starts_with("multipart/form-data") && value.contains("boundary="))
+        .filter(|value| {
+            let media_type = value.split(';').next().unwrap_or_default().trim();
+            media_type.eq_ignore_ascii_case("multipart/form-data") && value.contains("boundary=")
+        })
         .map(str::to_string)
     else {
         return finish(error::fixed_response(error::INVALID_AUDIO_REQUEST), meta);
