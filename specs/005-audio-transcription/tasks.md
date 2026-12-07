@@ -29,7 +29,7 @@
 
 ## Phase 3: Documentation and close
 
-- [ ] T007 README voice section, config table rows, error codes, status and shutdown
+- [x] T007 README voice section, config table rows, error codes, status and shutdown
       wording (D10).
 - [ ] T009 Final checks: fmt, clippy, `cargo test --workspace`, source grep, tree check.
 - [ ] T010 Merge into `develop` with `--no-ff`, run tests, push develop, delete the local

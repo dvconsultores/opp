@@ -12,8 +12,9 @@ OPP replaces them with typed placeholders before the request goes upstream, and 
 the real values back in the response. OPP knows nothing about any specific domain: the
 caller declares the entity types and the values on every request.
 
-**Status.** OPP is a Rust core, one `opp` binary and a distroless container image (spec
-`004`); audio transcription relay is planned in spec `005`. OPP is stateless and
+**Status.** OPP is a Rust core, one `opp` binary, a distroless container image (spec
+`004`) and an audio transcription relay (spec `005`). The compose example with a local
+Whisper service is deferred until requested. OPP is stateless and
 memory-only: no database, no cache, no telemetry and no API key of its own. It performs no
 authentication and has no rate limiting.
 
@@ -45,10 +46,13 @@ never the value.
 | `OPP_UPSTREAM_TIMEOUT_SECS` | `120` | deadline for one upstream exchange |
 | `OPP_STRICT_FIELDS` | `false` | reject undeclared data-block fields |
 | `OPP_LOG_LEVEL` | `info` | `error`, `warn` or `info` |
+| `OPP_TRANSCRIPTION_BASE_URL` | — (unset) | transcription upstream; unset → 503; https unless internal |
+| `OPP_MAX_AUDIO_BYTES` | `26214400` | largest accepted audio request body (25 MiB) |
+| `OPP_TRANSCRIPTION_TIMEOUT_SECS` | `300` | deadline for one transcription exchange |
 
 On SIGTERM, OPP stops accepting connections, lets in-flight requests finish for at most
-`OPP_UPSTREAM_TIMEOUT_SECS` plus 5 seconds, and exits 0. Requests cut off by that deadline
-are not logged.
+max(`OPP_UPSTREAM_TIMEOUT_SECS`, `OPP_TRANSCRIPTION_TIMEOUT_SECS`) plus 5 seconds, and
+exits 0. Requests cut off by that deadline are not logged.
 
 ### Header rules
 
@@ -121,6 +125,27 @@ data is not JSON passes through unchanged, so placeholders inside it are not res
 Two streaming limitations: non-JSON event data is not restored, and a placeholder whose
 spacing exceeds the 128-byte hold-back cap is sent unrestored (nothing leaks).
 
+### Voice (audio transcription)
+
+`POST /v1/audio/transcriptions` accepts the OpenAI-compatible multipart request and relays
+the audio to a separately configured transcription upstream. Point
+`OPP_TRANSCRIPTION_BASE_URL` at any OpenAI-compatible transcription server; local examples
+include whisper.cpp's server and faster-whisper-server (examples only). When the variable
+is unset the endpoint answers 503 `transcription_not_configured` and nothing is sent; OPP
+never falls back to the chat upstream.
+
+The voice flow: the product sends the audio to OPP, receives the transcript, and sends the
+transcript through the chat endpoint with its `x-opp` map, where it is masked like any
+typed message. OPP does not chain the two calls. Send the transcription credential in
+`X-OPP-Transcription-Authorization`; the caller's chat `Authorization` is never forwarded
+to the transcription service, and OPP holds no keys.
+
+Every form field is forwarded, including `prompt`, and none of it is masked: do not put
+names in `prompt` when the provider is external. When the transcription host is external,
+OPP logs one warning at startup and the audio — including any names spoken in it — reaches
+that provider unmasked. Audio is protected only when the transcription server runs inside
+your own network.
+
 ## Docker quickstart
 
 The image is a multi-stage build: Rust builds the release binary, and the runtime is
@@ -180,14 +205,23 @@ server {
         proxy_set_header Authorization $http_authorization;
         proxy_pass http://127.0.0.1:8080;
     }
+    location /v1/audio/transcriptions {
+        auth_request /internal-auth;          # your access control
+        client_max_body_size 25m;             # nginx's 1m default rejects real audio
+        proxy_read_timeout 330s;              # longer than OPP_TRANSCRIPTION_TIMEOUT_SECS
+        proxy_set_header X-OPP-Transcription-Authorization $http_x_opp_transcription_authorization;
+        proxy_pass http://127.0.0.1:8080;
+    }
     location = /healthz {
         proxy_pass http://127.0.0.1:8080/healthz;
     }
 }
 ```
 
-Keep OPP bound to loopback behind the proxy. See [SECURITY.md](SECURITY.md) for reporting
-vulnerabilities and [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
+Keep OPP bound to loopback behind the proxy. The reverse proxy must not log the
+`X-OPP-Transcription-Authorization` header; nginx's default access log does not, but a
+custom log format might. See [SECURITY.md](SECURITY.md) for reporting vulnerabilities and
+[CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
 
 ## Before and after
 
@@ -361,6 +395,9 @@ value, a field name or message text.
 | `upstream_body_too_large` | 502 | the upstream reply exceeds the configured limit |
 | `not_found` | 404 | no such endpoint |
 | `method_not_allowed` | 405 | method not allowed for this endpoint |
+| `transcription_not_configured` | 503 | audio transcription is not configured |
+| `audio_too_large` | 413 | audio exceeds the configured limit |
+| `invalid_audio_request` | 400 | audio requests must be multipart form-data with a boundary |
 
 ## What OPP protects and what it does not
 
@@ -385,15 +422,18 @@ It does not protect:
 - content OPP cannot read as text, such as images or encoded files, and values written
   with JSON escapes inside text that is not itself valid JSON (for example a log line
   containing `\u00e9`);
-- audio. Audio is not part of this version. When transcription relay arrives (spec 005),
-  audio sent to an external transcription service is not protected.
+- audio and its form fields. Audio sent to an external transcription service is not
+  protected, and neither are the form fields (`prompt` included); they reach that provider
+  unmasked. Audio is protected only when the transcription server runs inside your
+  network.
 
 ## Specs
 
 Done: `001` (masking core), `002` (chat proxy), `003` (streaming restore), `004` (Docker
-image).
+image), `005` (audio transcription relay).
 
-Planned: `005` (audio transcription relay).
+Planned: nothing; the compose example with a local Whisper service is deferred until
+requested.
 
 ## License
 
