@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use common::{capture, capture_lock, MockUpstream, Reply};
 use opp_server::{RunningServer, Settings};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 const CONTENT_TYPE: &str = "multipart/form-data; boundary=opp-boundary-xyz";
 
@@ -68,7 +68,11 @@ fn assert_chat_zero(chat: &MockUpstream) {
 }
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn not_configured_503_and_zero_requests() {
+    let _guard = capture_lock();
+    let _capture = capture();
+    _capture.clear();
     let chat = MockUpstream::start(Reply::json("{}")).await;
     let transcription = MockUpstream::start(Reply::json("{}")).await;
     let settings = Settings {
@@ -87,7 +91,11 @@ async fn not_configured_503_and_zero_requests() {
 }
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn invalid_content_type_400() {
+    let _guard = capture_lock();
+    let _capture = capture();
+    _capture.clear();
     let (chat, transcription, server) = start_pair_audio(Reply::json("{}"), |_| {}).await;
     let response = common::client()
         .post(common::url(&server, "/v1/audio/transcriptions"))
@@ -105,7 +113,11 @@ async fn invalid_content_type_400() {
 }
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn audio_bytes_forwarded_unchanged() {
+    let _guard = capture_lock();
+    let _capture = capture();
+    _capture.clear();
     let reply = Reply {
         content_type: Some("application/json".to_string()),
         ..Reply::json(r#"{"text":"hi"}"#)
@@ -122,7 +134,11 @@ async fn audio_bytes_forwarded_unchanged() {
 }
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn chat_key_never_reaches_transcription() {
+    let _guard = capture_lock();
+    let _capture = capture();
+    _capture.clear();
     let (chat, transcription, server) =
         start_pair_audio(Reply::json(r#"{"text":"hi"}"#), |_| {}).await;
     let response = post_audio(
@@ -156,7 +172,11 @@ async fn chat_key_never_reaches_transcription() {
 }
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn size_limit_at_and_one_over() {
+    let _guard = capture_lock();
+    let _capture = capture();
+    _capture.clear();
     let (chat, transcription, server) =
         start_pair_audio(Reply::json(r#"{"text":"hi"}"#), |settings| {
             settings.max_audio_bytes = 400;
@@ -181,7 +201,11 @@ async fn size_limit_at_and_one_over() {
 }
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn timeout_is_504() {
+    let _guard = capture_lock();
+    let _capture = capture();
+    _capture.clear();
     let mut reply = Reply::json("{}");
     reply.hold = true;
     let (chat, transcription, server) = start_pair_audio(reply, |settings| {
@@ -284,7 +308,7 @@ async fn disconnect_mid_transcription_cancels_upstream() {
         }
     });
     let settings = Settings {
-        upstream_base_url: format!("http://127.0.0.1:1"),
+        upstream_base_url: "http://127.0.0.1:1".to_string(),
         transcription_base_url: Some(format!("http://127.0.0.1:{port}")),
         bind: "127.0.0.1:0".parse().expect("bind"),
         ..Settings::default()
