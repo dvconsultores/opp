@@ -1,0 +1,28 @@
+{
+  "model": "deepseek-chat",
+  "messages": [
+    {"role": "system", "content": "You are a payroll assistant."},
+    {"role": "user", "content": "Summarize this for Ana Ruiz: {{opp:data:payroll}}"}
+  ],
+  "x-opp": {
+    "entities": [
+      {"type": "EMPLOYEE", "value": "Ana Ruiz"},
+      {"type": "COMPANY", "value": "Lumen Foods"}
+    ],
+    "data": {
+      "payroll": {
+        "fields": {
+          "name":        {"action": "mask", "type": "EMPLOYEE"},
+          "employer":    {"action": "mask", "type": "COMPANY"},
+          "salary":      {"action": "keep"},
+          "period":      {"action": "keep"},
+          "national_id": {"action": "drop"}
+        },
+        "rows": [
+          {"name": "Ana Ruiz", "employer": "Lumen Foods", "salary": 5200,
+           "period": "2026-11", "national_id": "X-000-TEST"}
+        ]
+      }
+    }
+  }
+}
