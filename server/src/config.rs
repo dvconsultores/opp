@@ -417,5 +417,69 @@ mod tests {
             trailing.chat_endpoint().map(|url| url.to_string()),
             Some("http://127.0.0.1:9/chat/completions".to_string())
         );
+
+    #[test]
+    fn transcription_defaults_and_validation() {
+        let settings = ok(&[]);
+        assert!(settings.transcription_base_url.is_none());
+        assert_eq!(settings.max_audio_bytes, 26_214_400);
+        assert_eq!(settings.transcription_timeout.as_secs(), 300);
+        let settings = ok(&[
+            (VAR_TRANSCRIPTION_BASE_URL, "https://stt.example.com/v1"),
+            (VAR_MAX_AUDIO_BYTES, "1024"),
+            (VAR_TRANSCRIPTION_TIMEOUT_SECS, "30"),
+        ]);
+        assert_eq!(
+            settings.transcription_base_url.as_deref(),
+            Some("https://stt.example.com/v1")
+        );
+        assert_eq!(settings.max_audio_bytes, 1024);
+        assert_eq!(settings.transcription_timeout.as_secs(), 30);
+        assert_eq!(
+            settings.transcription_endpoint().map(|url| url.to_string()),
+            Some("https://stt.example.com/v1/audio/transcriptions".to_string())
+        );
+        assert_eq!(
+            settings.transcription_host().as_deref(),
+            Some("stt.example.com")
+        );
+        assert!(settings.transcription_is_external());
+        let local = Settings {
+            transcription_base_url: Some("http://whisper:9000".to_string()),
+            ..Settings::default()
+        };
+        assert!(!local.transcription_is_external());
+    }
+
+    #[test]
+    fn transcription_url_uses_d5_rules() {
+        for accepted in ["http://whisper:9000", "http://127.0.0.1:9"] {
+            assert!(
+                settings_with(&[(VAR_TRANSCRIPTION_BASE_URL, accepted)]).is_ok(),
+                "{accepted}"
+            );
+        }
+        for (rejected, reason) in [
+            ("http://public.example.com", REASON_HTTPS),
+            ("https://user:pass@x.example.com", REASON_URL_PARTS),
+            ("https://x.example.com?q=1", REASON_URL_PARTS),
+            ("not a url", REASON_INVALID_URL),
+        ] {
+            let error =
+                settings_with(&[(VAR_TRANSCRIPTION_BASE_URL, rejected)]).expect_err(rejected);
+            assert_eq!(error.reason, reason, "{rejected}");
+            assert_eq!(error.variable, VAR_TRANSCRIPTION_BASE_URL);
+        }
+    }
+
+    #[test]
+    fn transcription_sizes_and_timeout_must_be_positive() {
+        let error = settings_with(&[(VAR_MAX_AUDIO_BYTES, "0")]).expect_err("zero");
+        assert_eq!(error.variable, VAR_MAX_AUDIO_BYTES);
+        let error =
+            settings_with(&[(VAR_TRANSCRIPTION_TIMEOUT_SECS, "-1")]).expect_err("negative");
+        assert_eq!(error.variable, VAR_TRANSCRIPTION_TIMEOUT_SECS);
+        assert_eq!(error.reason, REASON_POSITIVE);
+    }
     }
 }

@@ -4,7 +4,7 @@
 
 ## Phase 1: Configuration and errors
 
-- [ ] T001 Write config tests: `OPP_TRANSCRIPTION_BASE_URL` absent → `None`; invalid value
+- [x] T001 Write config tests: `OPP_TRANSCRIPTION_BASE_URL` absent → `None`; invalid value
       → exit-style error naming the variable; `OPP_MAX_AUDIO_BYTES` (default 26214400,
       positive); `OPP_TRANSCRIPTION_TIMEOUT_SECS` (default 300, positive); URL rules as
       D5. DoD: tests compile and fail.
