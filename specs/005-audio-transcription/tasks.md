@@ -8,7 +8,7 @@
       → exit-style error naming the variable; `OPP_MAX_AUDIO_BYTES` (default 26214400,
       positive); `OPP_TRANSCRIPTION_TIMEOUT_SECS` (default 300, positive); URL rules as
       D5. DoD: tests compile and fail.
-- [ ] T002 Implement the config fields and validation. DoD: T001 passes.
+- [x] T002 Implement the config fields and validation. DoD: T001 passes.
 - [ ] T003 Add the new error codes/messages (contract + `error.rs`). DoD: unit tests pass.
 
 ## Phase 2: The audio endpoint

@@ -33,6 +33,12 @@ pub struct Settings {
     pub strict_fields: bool,
     /// Verbosity of OPP's own events.
     pub log_level: LevelFilter,
+    /// Transcription upstream base URL; `None` when not configured.
+    pub transcription_base_url: Option<String>,
+    /// Largest accepted audio request body.
+    pub max_audio_bytes: usize,
+    /// Deadline for one transcription exchange.
+    pub transcription_timeout: Duration,
 }
 
 impl Default for Settings {
@@ -47,6 +53,9 @@ impl Default for Settings {
             upstream_timeout: Duration::from_secs(DEFAULT_UPSTREAM_TIMEOUT_SECS),
             strict_fields: false,
             log_level: LevelFilter::INFO,
+            transcription_base_url: None,
+            max_audio_bytes: DEFAULT_MAX_AUDIO_BYTES,
+            transcription_timeout: Duration::from_secs(DEFAULT_TRANSCRIPTION_TIMEOUT_SECS),
         }
     }
 }
@@ -54,6 +63,28 @@ impl Default for Settings {
 impl Settings {
     /// The upstream request target: `{base}/chat/completions`, one trailing slash
     /// normalized (D5). `None` only if the stored base is not a valid URL.
+    /// The transcription target: `{base}/audio/transcriptions` (005 D1).
+    pub fn transcription_endpoint(&self) -> Option<reqwest::Url> {
+        let base = self.transcription_base_url.as_deref()?;
+        let base = base.trim_end_matches('/');
+        reqwest::Url::parse(&format!("{base}/audio/transcriptions")).ok()
+    }
+
+    /// The transcription host, for logs and the external-host warning.
+    pub fn transcription_host(&self) -> Option<String> {
+        self.transcription_endpoint()
+            .and_then(|url| url.host_str().map(str::to_string))
+    }
+
+    /// True when the transcription host is external by D5's rule.
+    pub fn transcription_is_external(&self) -> bool {
+        let Some(url) = self.transcription_endpoint() else {
+            return false;
+        };
+        !is_internal_host(&url)
+    }
+
+    /// The chat endpoint (unchanged).
     pub fn chat_endpoint(&self) -> Option<reqwest::Url> {
         let base = self.upstream_base_url.trim_end_matches('/');
         reqwest::Url::parse(&format!("{base}/chat/completions")).ok()
@@ -74,6 +105,17 @@ pub const VAR_UPSTREAM_TIMEOUT_SECS: &str = "OPP_UPSTREAM_TIMEOUT_SECS";
 pub const VAR_STRICT_FIELDS: &str = "OPP_STRICT_FIELDS";
 /// Log verbosity variable.
 pub const VAR_LOG_LEVEL: &str = "OPP_LOG_LEVEL";
+/// Transcription upstream base URL (no default).
+pub const VAR_TRANSCRIPTION_BASE_URL: &str = "OPP_TRANSCRIPTION_BASE_URL";
+/// Audio body limit variable.
+pub const VAR_MAX_AUDIO_BYTES: &str = "OPP_MAX_AUDIO_BYTES";
+/// Transcription deadline variable.
+pub const VAR_TRANSCRIPTION_TIMEOUT_SECS: &str = "OPP_TRANSCRIPTION_TIMEOUT_SECS";
+
+/// Default audio limit: 25 MiB.
+pub const DEFAULT_MAX_AUDIO_BYTES: usize = 26_214_400;
+/// Default transcription deadline in seconds.
+pub const DEFAULT_TRANSCRIPTION_TIMEOUT_SECS: u64 = 300;
 
 const REASON_INVALID_URL: &str = "must be a valid URL";
 const REASON_HTTPS: &str = "must use https unless the host is internal";
@@ -116,6 +158,9 @@ pub fn from_env() -> Result<Settings, ConfigError> {
             VAR_UPSTREAM_TIMEOUT_SECS => VAR_UPSTREAM_TIMEOUT_SECS,
             VAR_STRICT_FIELDS => VAR_STRICT_FIELDS,
             VAR_LOG_LEVEL => VAR_LOG_LEVEL,
+            VAR_TRANSCRIPTION_BASE_URL => VAR_TRANSCRIPTION_BASE_URL,
+            VAR_MAX_AUDIO_BYTES => VAR_MAX_AUDIO_BYTES,
+            VAR_TRANSCRIPTION_TIMEOUT_SECS => VAR_TRANSCRIPTION_TIMEOUT_SECS,
             _ => return Ok(None),
         };
         match std::env::var_os(variable) {
@@ -166,6 +211,17 @@ pub fn from_lookup<F: Fn(&str) -> Result<Option<String>, ConfigError>>(
             }
         };
     }
+    if let Some(raw) = lookup(VAR_TRANSCRIPTION_BASE_URL)? {
+        validate_url_for(VAR_TRANSCRIPTION_BASE_URL, &raw)?;
+        settings.transcription_base_url = Some(raw);
+    }
+    if let Some(raw) = lookup(VAR_MAX_AUDIO_BYTES)? {
+        settings.max_audio_bytes = parse_positive(VAR_MAX_AUDIO_BYTES, &raw)?;
+    }
+    if let Some(raw) = lookup(VAR_TRANSCRIPTION_TIMEOUT_SECS)? {
+        settings.transcription_timeout =
+            Duration::from_secs(parse_positive_u64(VAR_TRANSCRIPTION_TIMEOUT_SECS, &raw)?);
+    }
     if let Some(raw) = lookup(VAR_LOG_LEVEL)? {
         settings.log_level = match raw.as_str() {
             "error" => LevelFilter::ERROR,
@@ -202,21 +258,26 @@ fn parse_positive_u64(variable: &'static str, raw: &str) -> Result<u64, ConfigEr
         })
 }
 
-/// D5: https always; http only for an internal host; no user info, query or fragment.
+/// D5 for the chat upstream.
 fn validate_upstream(raw: &str) -> Result<(), ConfigError> {
+    validate_url_for(VAR_UPSTREAM_BASE_URL, raw)
+}
+
+/// D5: https always; http only for an internal host; no user info, query or fragment.
+fn validate_url_for(variable: &'static str, raw: &str) -> Result<(), ConfigError> {
     let url = reqwest::Url::parse(raw).map_err(|_| ConfigError {
-        variable: VAR_UPSTREAM_BASE_URL,
+        variable,
         reason: REASON_INVALID_URL,
     })?;
     if !url.username().is_empty() || url.password().is_some() {
         return Err(ConfigError {
-            variable: VAR_UPSTREAM_BASE_URL,
+            variable,
             reason: REASON_URL_PARTS,
         });
     }
     if url.query().is_some() || url.fragment().is_some() {
         return Err(ConfigError {
-            variable: VAR_UPSTREAM_BASE_URL,
+            variable,
             reason: REASON_URL_PARTS,
         });
     }
@@ -224,7 +285,7 @@ fn validate_upstream(raw: &str) -> Result<(), ConfigError> {
         "https" => Ok(()),
         "http" if is_internal_host(&url) => Ok(()),
         _ => Err(ConfigError {
-            variable: VAR_UPSTREAM_BASE_URL,
+            variable,
             reason: REASON_HTTPS,
         }),
     }
@@ -417,6 +478,7 @@ mod tests {
             trailing.chat_endpoint().map(|url| url.to_string()),
             Some("http://127.0.0.1:9/chat/completions".to_string())
         );
+    }
 
     #[test]
     fn transcription_defaults_and_validation() {
@@ -476,10 +538,8 @@ mod tests {
     fn transcription_sizes_and_timeout_must_be_positive() {
         let error = settings_with(&[(VAR_MAX_AUDIO_BYTES, "0")]).expect_err("zero");
         assert_eq!(error.variable, VAR_MAX_AUDIO_BYTES);
-        let error =
-            settings_with(&[(VAR_TRANSCRIPTION_TIMEOUT_SECS, "-1")]).expect_err("negative");
+        let error = settings_with(&[(VAR_TRANSCRIPTION_TIMEOUT_SECS, "-1")]).expect_err("negative");
         assert_eq!(error.variable, VAR_TRANSCRIPTION_TIMEOUT_SECS);
         assert_eq!(error.reason, REASON_POSITIVE);
-    }
     }
 }
