@@ -19,7 +19,8 @@ It listens on `http://127.0.0.1:9000` and prints every request it receives.
 OPP_UPSTREAM_BASE_URL=http://127.0.0.1:9000 cargo run -p opp-server --bin opp
 ```
 
-It listens on `http://127.0.0.1:8080`.
+It listens on `http://127.0.0.1:8080`. If port 8080 is busy, start OPP with
+`OPP_BIND=127.0.0.1:18081` (any free loopback port) and use that port in the curl URL.
 
 **Terminal 3 — the request:**
 
@@ -71,5 +72,5 @@ curl -sS http://127.0.0.1:8080/v1/chat/completions \
   --data @examples/local-demo/request.json
 ```
 
-Use invented data only. OPP also reads the key in `Authorization`, so the mock demo can
-send any header you like, but no key is needed for the mock.
+The mock needs no key. Never send a real key to the mock: it prints the requests it
+receives (with `Authorization` redacted).

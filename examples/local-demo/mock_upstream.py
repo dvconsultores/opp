@@ -19,7 +19,16 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         raw = self.rfile.read(length)
         print(f"POST {self.path}", flush=True)
-        print("headers:", dict(self.headers), flush=True)
+        # Header NAMES only: OPP forwards the caller's Authorization, so never
+        # print the values (a real key would otherwise land in the terminal).
+        print(
+            "headers:",
+            ", ".join(
+                f"{name}=<redacted>" if name.lower() == "authorization" else name
+                for name in self.headers.keys()
+            ),
+            flush=True,
+        )
         try:
             body = json.loads(raw)
         except json.JSONDecodeError:
