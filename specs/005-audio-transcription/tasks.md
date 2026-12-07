@@ -32,7 +32,7 @@
 - [x] T007 README voice section, config table rows, error codes, status and shutdown
       wording (D10).
 - [x] T009 Final checks: fmt, clippy, `cargo test --workspace`, source grep, tree check.
-- [ ] T010 Merge into `develop` with `--no-ff`, run tests, push develop, delete the local
+- [x] T010 Merge into `develop` with `--no-ff`, run tests, push develop, delete the local
       branch with `-d`.
 
 ## Dependencies
