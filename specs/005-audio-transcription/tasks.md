@@ -9,7 +9,7 @@
       positive); `OPP_TRANSCRIPTION_TIMEOUT_SECS` (default 300, positive); URL rules as
       D5. DoD: tests compile and fail.
 - [x] T002 Implement the config fields and validation. DoD: T001 passes.
-- [ ] T003 Add the new error codes/messages (contract + `error.rs`). DoD: unit tests pass.
+- [x] T003 Add the new error codes/messages (contract + `error.rs`). DoD: unit tests pass.
 
 ## Phase 2: The audio endpoint
 
