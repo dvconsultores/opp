@@ -64,10 +64,9 @@ minimum product. Continue with Phases 5–8 when the user says so.
   "X-000-TEST"). No real people, companies or identifiers. No API keys anywhere.
 - Change only files named in `tasks.md`. Do not edit the constitution, `spec.md`,
   `plan.md`, `data-model.md`, the contracts, `.claude/`, `.dsh/` or `.specify/`.
-- Git branches: `develop` is GitHub's default branch and the only integration branch —
-  commit all changes directly to `develop`; do not create feature branches. `main` is
-  release-only: it receives only `--no-ff` merges from `develop`, and only when the user
-  says so.
+- Commit directly to `develop`; don't create feature branches. Only `main` and `develop`
+  exist on GitHub. `main` receives releases from `develop` through a pull request with a
+  standard merge commit (`./create-pr.sh`), and only when the user says so.
 - Do not create docker-compose files or GitHub Actions (`.github/workflows/`) until the
   user asks.
 - Cargo runs offline against a repo-local cargo home:

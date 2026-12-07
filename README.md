@@ -130,7 +130,13 @@ spacing exceeds the 128-byte hold-back cap is sent unrestored (nothing leaks).
 `POST /v1/audio/transcriptions` accepts the OpenAI-compatible multipart request and relays
 the audio to a separately configured transcription upstream. Point
 `OPP_TRANSCRIPTION_BASE_URL` at any OpenAI-compatible transcription server; local examples
-include whisper.cpp's server and faster-whisper-server (examples only). When the variable
+include [Speaches](https://github.com/speaches-ai/speaches) and whisper.cpp's server
+(examples only). Speaches is OpenAI-compatible: point `OPP_TRANSCRIPTION_BASE_URL` at its
+base including `/v1`. whisper.cpp's server defaults to `/inference`; start it with
+`--inference-path /v1/audio/transcriptions` and point `OPP_TRANSCRIPTION_BASE_URL` at the
+server's base ending in `/v1` (OPP appends `/audio/transcriptions`). Otherwise, check that
+your server exposes the OpenAI path `/v1/audio/transcriptions`; set
+`OPP_TRANSCRIPTION_BASE_URL` to the part before `/audio/transcriptions`. When the variable
 is unset the endpoint answers 503 `transcription_not_configured` and nothing is sent; OPP
 never falls back to the chat upstream.
 
