@@ -235,6 +235,7 @@ async fn sigterm_with_stalled_client_exits_in_time() {
     let opp = Opp::spawn(&[
         ("OPP_BIND", "127.0.0.1:0".to_string()),
         ("OPP_UPSTREAM_TIMEOUT_SECS", "1".to_string()),
+        ("OPP_TRANSCRIPTION_TIMEOUT_SECS", "1".to_string()),
     ]);
     let startup = opp
         .next_line(Duration::from_secs(5))
@@ -305,4 +306,114 @@ async fn non_utf8_config_value_stops_startup() {
     assert!(text.contains("OPP_UPSTREAM_BASE_URL"), "{text}");
     assert!(text.is_ascii(), "stderr must be valid text: {text}");
     assert!(!text.contains("OPP_BIND"), "{text}");
+}
+
+#[tokio::test]
+async fn external_transcription_warning_once() {
+    let mut opp = Opp::spawn(&[
+        ("OPP_BIND", "127.0.0.1:0".to_string()),
+        (
+            "OPP_TRANSCRIPTION_BASE_URL",
+            "https://stt.example.com".to_string(),
+        ),
+    ]);
+    let startup = opp
+        .next_line(Duration::from_secs(5))
+        .await
+        .expect("startup line");
+    let value: serde_json::Value = serde_json::from_str(&startup).expect("startup json");
+    assert_eq!(value["transcription_host"], "stt.example.com");
+    let warning = opp
+        .next_line(Duration::from_secs(5))
+        .await
+        .expect("warning line");
+    assert!(warning.contains("external transcription host"), "{warning}");
+    assert!(
+        warning.contains("unmasked"),
+        "the warning must say the audio is unmasked: {warning}"
+    );
+    assert!(
+        opp.next_line(Duration::from_secs(1)).await.is_none(),
+        "the warning appeared more than once"
+    );
+    opp.kill();
+}
+
+#[tokio::test]
+async fn internal_transcription_has_no_warning() {
+    let mut opp = Opp::spawn(&[
+        ("OPP_BIND", "127.0.0.1:0".to_string()),
+        (
+            "OPP_TRANSCRIPTION_BASE_URL",
+            "http://127.0.0.1:9".to_string(),
+        ),
+    ]);
+    let startup = opp
+        .next_line(Duration::from_secs(5))
+        .await
+        .expect("startup line");
+    let value: serde_json::Value = serde_json::from_str(&startup).expect("startup json");
+    assert_eq!(value["transcription_host"], "127.0.0.1");
+    assert!(
+        opp.next_line(Duration::from_secs(1)).await.is_none(),
+        "an internal host must not warn"
+    );
+    opp.kill();
+}
+
+#[tokio::test]
+async fn sigterm_with_in_flight_transcription_exits_in_time() {
+    let mut reply = common::Reply::json("{}");
+    reply.hold = true;
+    let mock = common::MockUpstream::start(reply).await;
+    let opp = Opp::spawn(&[
+        ("OPP_BIND", "127.0.0.1:0".to_string()),
+        ("OPP_TRANSCRIPTION_BASE_URL", mock.url.clone()),
+        ("OPP_UPSTREAM_TIMEOUT_SECS", "1".to_string()),
+        ("OPP_TRANSCRIPTION_TIMEOUT_SECS", "3".to_string()),
+    ]);
+    let startup = opp
+        .next_line(Duration::from_secs(5))
+        .await
+        .expect("startup line");
+    let value: serde_json::Value = serde_json::from_str(&startup).expect("startup json");
+    let bind = value["bind"].as_str().expect("bind").to_string();
+    let body =
+        b"--B\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\nx\r\n--B--\r\n".to_vec();
+    let endpoint = format!("http://{bind}/v1/audio/transcriptions");
+    let client = common::client();
+    let request = tokio::spawn(async move {
+        client
+            .post(endpoint)
+            .header("content-type", "multipart/form-data; boundary=B")
+            .body(body)
+            .send()
+            .await
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while mock.captured().is_empty() {
+        assert!(Instant::now() < deadline, "the mock was not reached");
+        tokio::task::yield_now().await;
+    }
+    let pid = opp.child.id().to_string();
+    let kill = Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .expect("SIGTERM");
+    assert!(kill.success());
+    let started = Instant::now();
+    let exit = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::task::spawn_blocking(move || {
+            let mut child = opp.child;
+            child.wait().ok().and_then(|status| status.code())
+        }),
+    )
+    .await
+    .expect("exit within 3 + 5 + 2 s")
+    .expect("join");
+    assert_eq!(exit, Some(0));
+    assert!(started.elapsed() <= Duration::from_secs(10));
+    mock.release();
+    let _ = request.await;
 }

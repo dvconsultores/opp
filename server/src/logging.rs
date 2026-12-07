@@ -171,13 +171,26 @@ fn level_name(level: LevelFilter) -> &'static str {
 pub fn startup_line(
     bind: &std::net::SocketAddr,
     upstream_host: &str,
+    transcription_host: Option<&str>,
     level: LevelFilter,
 ) -> String {
-    json!({
+    let mut line = json!({
         "event": "startup",
         "bind": bind.to_string(),
         "upstream_host": upstream_host,
         "log_level": level_name(level),
+    });
+    if let Some(host) = transcription_host {
+        line["transcription_host"] = json!(host);
+    }
+    line.to_string()
+}
+
+/// The external-transcription warning line (005 D7, pinned text).
+pub fn transcription_warning_line() -> String {
+    json!({
+        "event": "external_transcription_warning",
+        "message": "OPP is configured to send audio to an external transcription host. Audio, including names spoken in it, reaches that provider unmasked."
     })
     .to_string()
 }
@@ -426,13 +439,24 @@ mod tests {
     #[test]
     fn startup_and_warning_lines_match_the_contract() {
         let addr: std::net::SocketAddr = "127.0.0.1:8080".parse().expect("addr");
-        let startup: Value =
-            serde_json::from_str(&startup_line(&addr, "api.deepseek.com", LevelFilter::INFO))
-                .expect("startup json");
+        let startup: Value = serde_json::from_str(&startup_line(
+            &addr,
+            "api.deepseek.com",
+            Some("stt.example.com"),
+            LevelFilter::INFO,
+        ))
+        .expect("startup json");
         assert_eq!(startup["event"], "startup");
         assert_eq!(startup["bind"], "127.0.0.1:8080");
         assert_eq!(startup["upstream_host"], "api.deepseek.com");
+        assert_eq!(startup["transcription_host"], "stt.example.com");
         assert_eq!(startup["log_level"], "info");
+        let warning: Value =
+            serde_json::from_str(&transcription_warning_line()).expect("warning json");
+        assert!(warning["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("unmasked"));
         let warning: Value = serde_json::from_str(&warning_line()).expect("warning json");
         assert_eq!(warning["event"], "non_loopback_warning");
         assert_eq!(warning["message"], NON_LOOPBACK_WARNING);

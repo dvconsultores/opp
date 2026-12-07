@@ -7,3 +7,8 @@ specs/
 .dsh/
 .venv/
 000-*
+.env
+.env.example
+
+# Local offline cargo home
+.cargo-home/
