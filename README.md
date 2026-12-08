@@ -70,6 +70,9 @@ lowercase forms have no effect.
 
 ### Examples
 
+For a runnable local example with a mock upstream, see
+[examples/local-demo](examples/local-demo/README.md).
+
 `curl`:
 
 ```bash
