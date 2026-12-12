@@ -15,6 +15,14 @@
 #   DOCKER_PASSWORD   Docker Hub password/access token (omit to reuse a `docker login`)
 #   OPP_IMAGE         image name to build/push   (default: <DOCKER_USERNAME>/opp)
 #   SOURCE_URL        optional org.opencontainers.image.source label
+
+# This script uses bash features ([[ ]], arrays, BASH_SOURCE). When it is run as
+# `sh ./deploy.sh` (dash on Debian/Ubuntu), re-exec under bash so both work.
+if [ -z "${BASH_VERSION:-}" ]; then
+  command -v bash >/dev/null 2>&1 || { echo "❌ bash is required" >&2; exit 1; }
+  exec bash "$0" "$@"
+fi
+
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

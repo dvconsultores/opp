@@ -17,6 +17,14 @@
 # Branch model: GitHub's default branch is `develop`, the integration branch;
 # `main` is release-only and receives merges from `develop` only when asked —
 # hence the confirmation before merging.
+
+# This script uses bash features ([[ ]], arrays, BASH_SOURCE). When it is run as
+# `sh ./create-pr.sh` (dash on Debian/Ubuntu), re-exec under bash so both work.
+if [ -z "${BASH_VERSION:-}" ]; then
+  command -v bash >/dev/null 2>&1 || { echo "❌ bash is required" >&2; exit 1; }
+  exec bash "$0" "$@"
+fi
+
 set -euo pipefail
 
 REPO="${OPP_REPO:-dvconsultores/opp}"
