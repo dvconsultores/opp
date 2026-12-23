@@ -66,7 +66,7 @@ the owner before delegating.
 
 ## Phase 1: Setup (shared infrastructure)
 
-- [ ] T002 Add `vault` to `members` and `default-members` in root `Cargo.toml`; create
+- [x] T002 Add `vault` to `members` and `default-members` in root `Cargo.toml`; create
       `vault/Cargo.toml` for package `opp-vault` (lib target plus `[[bin]] name =
       "opp-vault"`, `vault/src/main.rs`), with dependencies exactly the D12 set and
       `[lints.rust] unsafe_code = "forbid"`; create stub module files in `vault/src/`
@@ -75,7 +75,7 @@ the owner before delegating.
       DoD: `cargo build -p opp-vault --bin opp-vault` succeeds with a stub;
       `cargo tree -p opp-server` is unchanged; `cargo test --workspace` keeps all
       existing tests green; no source under `src/` or `server/` changed.
-- [ ] T003 Create `vault/tests/common/mod.rs` with generated-key helpers (using
+- [x] T003 Create `vault/tests/common/mod.rs` with generated-key helpers (using
       `getrandom`; never hard-coded keys), in-process vault server/client helpers
       (`reqwest` dev-dependency), a test `MasterKeySource` access-counting spy, and an
       injectable log-capture sink/subscriber like the proxy test harness (D4, D20). DoD:
@@ -86,13 +86,13 @@ the owner before delegating.
 
 ## Phase 2: Foundational (blocking prerequisites)
 
-- [ ] T004 [P] Implement `vault/src/error.rs`: the fixed codes/statuses/messages and
+- [x] T004 [P] Implement `vault/src/error.rs`: the fixed codes/statuses/messages and
       one error-body builder per contracts/http.md, with `item` only for batch
       `cannot_open` (D13, D15). Implements `ErrorBody.error`, `ErrorObject.code`,
       `ErrorObject.message`, `ErrorObject.item` from data-model.md. DoD: unit tests for
       every code/status/message, error shape, byte-identical `cannot_open` bodies apart
       from `item`, rewrap bodies with no `item`, and no echoed input.
-- [ ] T005 [P] Implement `vault/src/logging.rs`: the hand-made JSON sink, single-target
+- [x] T005 [P] Implement `vault/src/logging.rs`: the hand-made JSON sink, single-target
       filtering (library events dropped), `RequestLog` with the D16 allowlist/presence
       rules, fixed startup and non-loopback warning lines, a no-output panic hook, and a
       capturing-sink hook for tests. Implements `RequestLog.id`, `RequestLog.endpoint`,
@@ -102,7 +102,7 @@ the owner before delegating.
       data-model.md and the fixed startup/warning lines in contracts/http.md. DoD: unit
       tests for schema keys/presence, target filtering, level filtering, and panic
       payload suppression; library-target events never reach the sink.
-- [ ] T006 [P] Implement `vault/src/config.rs` and `vault/src/keys.rs`: read only the
+- [x] T006 [P] Implement `vault/src/config.rs` and `vault/src/keys.rs`: read only the
       eight `OPP_VAULT_*` variables, validate all D3 rules with the fixed
       messages/reasons in contracts/http.md, and implement the D4 `MasterKeySource`
       trait plus the environment source (no cloud source). Implements `Config.bind`,
@@ -113,7 +113,7 @@ the owner before delegating.
       configuration, duplicate kid/name/hash, missing/empty required variables, active
       kid not loaded, non-UTF-8, and a test that every error message contains no
       marker/secret value; `MasterKey`/`Caller` have no secret-revealing `Debug`.
-- [ ] T007 [P] Implement `vault/src/crypto.rs`: the D5/D6/D7/D8 primitives — length-prefix
+- [x] T007 [P] Implement `vault/src/crypto.rs`: the D5/D6/D7/D8 primitives — length-prefix
       parts, strict base64url formats, XChaCha20-Poly1305 wrap/seal/open with fresh
       nonces, HKDF-SHA256 token key, HMAC-SHA256 token, the exact `normalize` modes, and
       all failure mapping to `cannot_open`/`internal`. Implements `WrappedKey.text`,
@@ -126,13 +126,13 @@ the owner before delegating.
       and separated tokens, the full normalise table (including `V-12.345.678` and
       `v12345678` under `alnum_upper`), and zeroizing wrappers compile without `Clone`/
       `Debug` secret exposure.
-- [ ] T008 [P] Implement `vault/src/auth.rs`: strict `Authorization: Bearer` parsing,
+- [x] T008 [P] Implement `vault/src/auth.rs`: strict `Authorization: Bearer` parsing,
       SHA-256 token digest, constant-time comparison against every caller with `subtle`,
       and caller->namespace selection (D9). Implements `AuthHeader.scheme`,
       `AuthHeader.token`, `Caller.name`, `Caller.token_hash` from data-model.md. DoD:
       unit tests for valid/missing/wrong-scheme/malformed/unknown credentials, all
       callers visited (no early match position), and no token/hash in any error/debug.
-- [ ] T009 Implement `vault/src/request.rs`: strict JSON parsing and complete structural
+- [x] T009 Implement `vault/src/request.rs`: strict JSON parsing and complete structural
       validation for all five endpoints using the limits/config and crypto enums; move
       values/fields into zeroizing request structures where applicable; validate every
       field and item before crypto (D10, D13). Implements `Tenant.tenant`, `Field.field`,
@@ -150,7 +150,7 @@ the owner before delegating.
       level, wrong types, missing fields, tenant/field bounds, value byte boundaries
       (including empty and exactly max), token/default, normalize/default/unknown,
       item-count bounds, and that validation returns 400 before any key/crypto call.
-- [ ] T010 Implement `vault/src/app.rs` and `vault/src/lib.rs`: application state
+- [x] T010 Implement `vault/src/app.rs` and `vault/src/lib.rs`: application state
       (config + key source), router with `/healthz` exact body, 404/405 fallbacks,
       authentication middleware on vault routes (health excluded), body-limit reader
       returning fixed 413 before parsing, catch-unwind boundary returning fixed 500
@@ -179,7 +179,7 @@ seal a value twice and see different ciphertexts; preserve item order; check
 
 ### Tests for User Story 1 ⚠️ write first, must fail
 
-- [ ] T011 [US1] Write `vault/tests/roundtrip.rs` using the T003 harness: A3 cases
+- [x] T011 [US1] Write `vault/tests/roundtrip.rs` using the T003 harness: A3 cases
       (`roundtrip_ascii_accented_emoji_empty_and_64k`), `sealing_twice_differs`,
       `items_preserve_order`, and `seal_token_true_returns_both`. Use generated keys and
       placeholders only; send a valid bearer credential. DoD: tests compile and fail
@@ -187,7 +187,7 @@ seal a value twice and see different ciphertexts; preserve item order; check
 
 ### Implementation for User Story 1
 
-- [ ] T012 [US1] Implement the `POST /v1/vault/keys`, `POST /v1/vault/seal` and
+- [x] T012 [US1] Implement the `POST /v1/vault/keys`, `POST /v1/vault/seal` and
       `POST /v1/vault/open` handlers and request-scoped orchestration in
       `vault/src/app.rs` (unwrap once per batch into zeroizing storage, generate fresh
       data key/wrap for keys, order-preserving results, optional seal token, no partial
@@ -210,7 +210,7 @@ four-way separation tests; compare tokens for `V-12.345.678` and `v12345678` und
 
 ### Tests for User Story 2 ⚠️ write first, must fail
 
-- [ ] T013 [US2] Write `vault/tests/tokens.rs`: deterministic token for repeated input;
+- [x] T013 [US2] Write `vault/tests/tokens.rs`: deterministic token for repeated input;
       different tokens when namespace, tenant, field or normalised value changes;
       table-driven tests for `none`, `trim`, `lower`, `digits`, `alnum_upper` including
       `V-12.345.678` and `v12345678` matching under `alnum_upper`; verify seal/open never
@@ -219,7 +219,7 @@ four-way separation tests; compare tokens for `V-12.345.678` and `v12345678` und
 
 ### Implementation for User Story 2
 
-- [ ] T014 [US2] Implement the `POST /v1/vault/token` handler and route wiring in
+- [x] T014 [US2] Implement the `POST /v1/vault/token` handler and route wiring in
       `vault/src/app.rs` using the T007 HKDF/HMAC derivation and normalization, one data
       key unwrap per batch, order-preserving results, zeroized token keys (D7, D10, D14,
       contracts/http.md). DoD: T013 tests pass; US1 tests stay green.
@@ -239,7 +239,7 @@ endpoint.
 
 ### Tests for User Story 3 ⚠️ write first, must fail
 
-- [ ] T015 [US3] Write `vault/tests/separation.rs`: wrong tenant, wrong field, another
+- [x] T015 [US3] Write `vault/tests/separation.rs`: wrong tenant, wrong field, another
       caller's valid credential (namespace), another tenant's wrapped key, one flipped
       bit, truncated ciphertext, unknown kid and bad format all return 422 `cannot_open`;
       `cannot_open` bodies are byte-identical apart from `item` (for batch endpoints) and
@@ -249,7 +249,7 @@ endpoint.
 
 ### Implementation for User Story 3
 
-- [ ] T016 [US3] Close separation and fail-closed gaps in `vault/src/app.rs`,
+- [x] T016 [US3] Close separation and fail-closed gaps in `vault/src/app.rs`,
       `vault/src/crypto.rs` and `vault/src/error.rs` (AAD bindings for namespace/tenant/
       field, strict format/version/length checks, unwrap failure -> item 1 for batches,
       per-item failure -> 1-based item, discard all results, single error builder) per
@@ -271,13 +271,13 @@ key-source spy, and namespace binding tests.
 
 ### Tests for User Story 4 ⚠️ write first, must fail
 
-- [ ] T017 [P] [US4] Write `vault/tests/keys.rs`: A7 tests
+- [x] T017 [P] [US4] Write `vault/tests/keys.rs`: A7 tests
       (`old_kid_still_opens_while_loaded`, `rewrap_preserves_data_key`,
       `removing_old_kid_breaks_only_unrewrapped`), plus keygen output tests (four exact
       stdout lines, fresh values on each run, no config required, no stderr on success,
       no secret in error cases) and rewrap error body with no `item`. DoD: tests compile
       and fail because rewrap/keygen are not implemented.
-- [ ] T018 [P] [US4] Write `vault/tests/auth.rs`: missing header, wrong scheme, malformed
+- [x] T018 [P] [US4] Write `vault/tests/auth.rs`: missing header, wrong scheme, malformed
       header and unknown token all return 401 `unauthorized`; the D4 test key-source spy
       records zero key accesses for those requests; `/healthz` needs no credential; a
       valid caller's configured name is its namespace (caller B's valid credential cannot
@@ -286,13 +286,13 @@ key-source spy, and namespace binding tests.
 
 ### Implementation for User Story 4
 
-- [ ] T019 [P] [US4] Implement the `POST /v1/vault/keys/rewrap` handler and wire its
+- [x] T019 [P] [US4] Implement the `POST /v1/vault/keys/rewrap` handler and wire its
       route in `vault/src/app.rs`: unwrap with any loaded master key, rewrap the same
       data key under the active kid, return `wrapped_key` and active `kid`, no `item` in
       errors (D2, D3, D15). Implements `RewrapRequest.tenant`,
       `RewrapRequest.wrapped_key`, `RewrapResponse.wrapped_key`, `RewrapResponse.kid`
       from data-model.md. DoD: T017 rotation/rewrap tests pass.
-- [ ] T020 [P] [US4] Implement `vault/src/keygen.rs` and `opp-vault keygen` dispatch in
+- [x] T020 [P] [US4] Implement `vault/src/keygen.rs` and `opp-vault keygen` dispatch in
       `vault/src/main.rs`: exact four-line stdout format, random kid/caller/token/key,
       SHA-256 hash of the token, no configuration read, no stderr on success, fixed
       errors with no secrets; leave server mode for T026. Implements
@@ -315,27 +315,27 @@ posture; read README vault section and SECURITY.md.
 
 ### Tests for User Story 5 ⚠️ write first, must fail
 
-- [ ] T021 [P] [US5] Write `vault/tests/limits.rs`: item-count bounds (0/over),
+- [x] T021 [P] [US5] Write `vault/tests/limits.rs`: item-count bounds (0/over),
       value-size bounds (empty/exact/one over), body-size 413 before parsing, malformed
       JSON/UTF-8, wrong types, missing fields, unknown keys, bad tenant/field, unknown
       normalize, bad token boolean, unknown path 404, wrong method 405, and
       authentication before validation/body handling (A11). DoD: tests compile and fail
       where limits/validation gaps exist.
-- [ ] T022 [P] [US5] Write `vault/tests/startup.rs`: spawn the built `opp-vault` binary
+- [x] T022 [P] [US5] Write `vault/tests/startup.rs`: spawn the built `opp-vault` binary
       for each bad config in section 5 (missing required variables, key not 32 bytes,
       duplicate kids, active kid not loaded, no caller, bad caller name/hash, bad
       numeric/log/bind, non-UTF-8 if testable), assert non-zero exit with a fixed message
       containing no marker/secret; non-loopback bind warns only and starts; missing
       required variables are fixed errors. DoD: tests compile and fail until T026 wires
       server mode/startup validation.
-- [ ] T023 [P] [US5] Write `vault/tests/logs_leak.rs`: install the capturing sink at
+- [x] T023 [P] [US5] Write `vault/tests/logs_leak.rs`: install the capturing sink at
       `info`, exercise keys/seal/open/token/rewrap success, all error classes, auth
       failures and a caught panic (test-only panicking route), assert every log line uses
       only the D16 allowlist and no value, ciphertext, token, wrapped key, master/data
       key, caller hash, bearer token or Authorization header appears; error bodies
       contain no forbidden material; panic response is fixed 500 with no payload (A10).
       DoD: tests compile and fail where leak protections/gaps exist.
-- [ ] T024 [P] [US5] Write `vault/tests/perf.rs` with `#[ignore]`
+- [x] T024 [P] [US5] Write `vault/tests/perf.rs` with `#[ignore]`
       `perf_seal_open_2000`: 2,000 short values in one request, one wrapped key,
       50 in-process seal samples and 50 in-process open samples, assert p95 < 150 ms for
       each and print both numbers with `--nocapture` (A12, D20, R16). DoD: test compiles;
@@ -344,21 +344,21 @@ posture; read README vault section and SECURITY.md.
 
 ### Implementation for User Story 5
 
-- [ ] T025 [US5] Close limits and validation gaps from T021 in `vault/src/app.rs`,
+- [x] T025 [US5] Close limits and validation gaps from T021 in `vault/src/app.rs`,
       `vault/src/request.rs` and `vault/src/error.rs` (body limit before parse, exact
       boundary codes, auth/validation/crypto order) per D9/D10/D13. DoD: T021 tests pass.
-- [ ] T026 [US5] Complete server mode in `vault/src/main.rs`: validate config, fixed
+- [x] T026 [US5] Complete server mode in `vault/src/main.rs`: validate config, fixed
       startup error exit 2 (no secret), logging init, bind failure exit 1, log startup
       line, non-loopback warning only, serve the app with all routes and request logging
       per D3/D16/contracts/http.md. DoD: T022 tests pass; keygen dispatch stays green.
-- [ ] T027 [US5] Complete the logging/panic boundary and leak protections from T023
+- [x] T027 [US5] Complete the logging/panic boundary and leak protections from T023
       (allowlist-only fields, library-event filtering, no payload in panic/500, no
       secret in errors/logs at every level) per D15/D16/contracts/http.md. DoD: T023
       tests pass; all other tests remain green.
-- [ ] T028 [US5] Run the release perf test T024, record the p95 seal/open numbers, and
+- [x] T028 [US5] Run the release perf test T024, record the p95 seal/open numbers, and
       optimize only if needed without changing the contract/formats (A12); report the
       numbers. DoD: T024 passes and prints both numbers under 150 ms on the CI machine.
-- [ ] T029 [US5] Update `Dockerfile` per D18 (copy `vault/`, build both `opp-server` and
+- [x] T029 [US5] Update `Dockerfile` per D18 (copy `vault/`, build both `opp-server` and
       `opp-vault`, copy both binaries into the distroless non-root runtime, preserve the
       default proxy entrypoint) and add root `docker-compose.yml` with the vault service
       on an `internal: true` network, `read_only: true`, `cap_drop: [ALL]`,
@@ -366,7 +366,7 @@ posture; read README vault section and SECURITY.md.
       secrets, and no `ports:`. DoD: `docker build` succeeds, both binaries are in the
       image, `docker image inspect` shows non-root/default entrypoint, hardened run works,
       `docker compose config` shows internal network and no published port (A14).
-- [ ] T030 [US5] Update `README.md` with the vault section (item 10): what it is, keygen
+- [x] T030 [US5] Update `README.md` with the vault section (item 10): what it is, keygen
       quickstart, curl examples for all five endpoints, full vault config table, key
       rotation steps, private-network warning, and the section 8 honest claims in plain
       language; update README top warning/status without weakening the proxy warning; add
@@ -380,13 +380,13 @@ posture; read README vault section and SECURITY.md.
 
 ## Phase 8: Polish and cross-cutting concerns
 
-- [ ] T031 Audit `vault/src/` for statelessness and zeroization (D11, Principle VI):
+- [x] T031 Audit `vault/src/` for statelessness and zeroization (D11, Principle VI):
       no statics/cache/disk/tenant storage, no unwrapped data-key cache, master/data/
       token keys and plaintext copies in zeroizing buffers, no secret-revealing `Debug`/
       `Display`; document honestly that framework HTTP/JSON buffers are freed rather than
       wiped. Add unit tests for zeroizing/drop behavior where observable. DoD: audit
       notes recorded and targeted tests pass.
-- [ ] T032 Final verification: run `cargo fmt --check`, `cargo clippy --all-targets -- -D
+- [x] T032 Final verification: run `cargo fmt --check`, `cargo clippy --all-targets -- -D
       warnings`, `cargo test --workspace`, the ignored release perf test,
       `cargo tree -p opp-server` (unchanged), source grep across `vault/src/` for
       `unsafe`, `unwrap(`, `expect(`, `panic!`, `println!`, `eprintln!`, `dbg!` (report

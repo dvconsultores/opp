@@ -1,0 +1,27 @@
+# Example: the OPP field vault on an internal network (spec 006).
+#
+# The vault publishes no port. A backend reaches it by joining the `vault-internal`
+# network and calling http://vault:8090. The three required values come from the host
+# environment and are never written in this file; generate them with
+# `opp-vault keygen` (see the README, "Field vault").
+services:
+  vault:
+    build: .
+    image: opp:local
+    entrypoint: ["/usr/local/bin/opp-vault"]
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      OPP_VAULT_BIND: 0.0.0.0:8090
+      OPP_VAULT_MASTER_KEYS: ${OPP_VAULT_MASTER_KEYS:?set OPP_VAULT_MASTER_KEYS in the host environment}
+      OPP_VAULT_ACTIVE_KID: ${OPP_VAULT_ACTIVE_KID:?set OPP_VAULT_ACTIVE_KID in the host environment}
+      OPP_VAULT_CALLERS: ${OPP_VAULT_CALLERS:?set OPP_VAULT_CALLERS in the host environment}
+    networks:
+      - vault-internal
+
+networks:
+  vault-internal:
+    internal: true
