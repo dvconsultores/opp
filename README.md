@@ -648,6 +648,118 @@ Rotation needs no downtime, because several master keys can be loaded at once.
 After step 4, a wrapped key that was not rewrapped can no longer be opened, and neither
 can the values sealed under it. Check step 3 is complete before you remove a key.
 
+### Deploying the vault
+
+The vault and the backend that calls it are two services with different secrets. Keep
+them apart: the point of the vault is that the master key is not where the database
+credentials are.
+
+| Value | Set it on | Notes |
+|---|---|---|
+| `OPP_VAULT_MASTER_KEYS` | the vault only | the master key; store it as a secret |
+| `OPP_VAULT_ACTIVE_KID` | the vault only | not secret |
+| `OPP_VAULT_CALLERS` | the vault only | holds the SHA-256 hash of the caller's token, never the token |
+| `OPP_VAULT_BIND` | the vault only | see below |
+| the bearer token | the calling backend only | sent as `Authorization: Bearer <token>` |
+| the vault's private address | the calling backend only | for example `http://vault:8090` |
+
+A backend that also holds the master key can read every sealed value by itself, so never
+give it the three `OPP_VAULT_` secrets.
+
+Checklist for any platform:
+
+- **Run the vault binary.** The image's default entrypoint is the proxy. Set the
+  entrypoint or start command to `/usr/local/bin/opp-vault`.
+- **Listen on the private network only.** The default bind is loopback, which other
+  services cannot reach. Set `OPP_VAULT_BIND` to the private interface: `0.0.0.0:8090`
+  where the private network is IPv4, or `[::]:8090` where it is IPv6. The vault logs its
+  non-loopback warning at startup; that is expected.
+- **Publish nothing.** No public domain, no published port, no public TCP proxy. Only
+  the calling backend should be able to reach the vault.
+- **Check it.** From the backend, `GET /healthz` on the vault's private address answers
+  `{"status":"ok"}`. A request to any other endpoint without a credential answers 401.
+- **Without its three required variables the vault exits at once** with a message that
+  names the missing variable. That is how a new deployment looks until they are set.
+
+Generating the values without `keygen`:
+
+```bash
+openssl rand -base64 32          # the master key: 44 characters ending in "="
+```
+
+The bearer token can be any long random string of letters and digits. Its hash, for
+`OPP_VAULT_CALLERS`, is the SHA-256 of exactly those characters, in lowercase hex (64
+characters). This prompts for the token without showing it or saving it in the shell
+history:
+
+```bash
+python3 -c 'import hashlib,getpass; print(hashlib.sha256(getpass.getpass("token: ").encode()).hexdigest())'
+```
+
+Then `OPP_VAULT_MASTER_KEYS` is `<kid>:<master key>` and `OPP_VAULT_CALLERS` is
+`<caller-name>:<hash>`. The `kid` is a label you choose, for example `dev-2026-12`; it
+must be the same in `OPP_VAULT_ACTIVE_KID`.
+
+### One vault per customer
+
+By default one vault serves every tenant: each tenant has its own data key, and all of
+those data keys are wrapped under the same master key. When a customer needs a master key
+of their own, run a second vault for that customer. This needs no change to the vault.
+
+| | Shared vault | Dedicated vault |
+|---|---|---|
+| Master key | one for all tenants | one for this customer only |
+| Data key | one per tenant | one per tenant |
+| Service | one | one more per such customer |
+| Caller token | one per calling backend | a separate one for this vault |
+
+How to set it up:
+
+1. Deploy another instance of the same image with its own `OPP_VAULT_MASTER_KEYS`,
+   `OPP_VAULT_ACTIVE_KID` and `OPP_VAULT_CALLERS`. Use a new master key and a new caller
+   token; do not reuse the shared vault's.
+2. Give it its own private address. Every instance can listen on the same port.
+3. In the calling backend, keep a table from tenant to vault address and token. Tenants
+   without a dedicated vault use the shared one. The vault does not do this routing: it
+   answers whoever calls it with a valid credential.
+4. Create the customer's data key with `POST /v1/vault/keys` on the dedicated vault and
+   store the wrapped key as usual.
+
+What it gives the customer:
+
+- **Separation at the top level.** Their wrapped key and ciphertexts cannot be opened by
+  the shared vault or by another customer's vault, because the master key differs.
+- **Deletion by key.** When the customer leaves, deleting that vault and every copy of
+  its master key makes their sealed values unreadable, in the live database and in
+  backups.
+
+What to know before offering it:
+
+- **Moving an existing tenant to a dedicated vault takes one `rewrap`, done in a
+  temporary vault.** `rewrap` works inside one vault: it opens with any master key loaded
+  there and wraps under that vault's active kid. So:
+  1. start a temporary vault with both master keys loaded (the shared one and the
+     customer's new one), the new kid as `OPP_VAULT_ACTIVE_KID`, and the same caller
+     name as the shared vault;
+  2. call `POST /v1/vault/keys/rewrap` there with the tenant's wrapped key and store the
+     result;
+  3. stop the temporary vault and run the dedicated vault with only the new key.
+
+  No sealed value is re-encrypted and search tokens stay the same.
+- **Keep the caller name when you move a tenant.** Wrapped keys, ciphertexts and tokens
+  are bound to the caller's name (its namespace), not to its token. The dedicated vault
+  must list the calling backend under the same name it had on the shared vault, or
+  nothing sealed before the move will open. The token can and should be different.
+- **Each vault has its own master key to back up.** The warning about losing every copy
+  applies to each of them separately.
+- **It is still your key.** A dedicated vault separates customers from each other. It
+  does not hide anything from the operator who runs the vaults.
+
+**Not supported: a key held in the customer's own key management service.** The vault
+reads its master key from configuration at start and cannot use a key that stays inside
+AWS KMS, Google Cloud KMS, Azure Key Vault or a hardware module. That is out of scope
+(see the constitution's non-goals) and would need a new spec.
+
 ### What the vault protects and what it does not
 
 The vault protects sealed values against someone who gets the database without the
