@@ -7,11 +7,15 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY src ./src
 COPY server ./server
-RUN cargo build --release --locked -p opp-server
+COPY vault ./vault
+RUN cargo build --release --locked -p opp-server -p opp-vault
 
 # Runtime: distroless, nonroot (uid 65532), includes the system CA certificates.
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 COPY --from=builder /app/target/release/opp /usr/local/bin/opp
+# The field vault (spec 006) ships in the same image; select it with
+# --entrypoint /usr/local/bin/opp-vault. The default entrypoint stays the proxy.
+COPY --from=builder /app/target/release/opp-vault /usr/local/bin/opp-vault
 ENV OPP_BIND=0.0.0.0:8080 \
     OPP_LOG_LEVEL=info
 EXPOSE 8080

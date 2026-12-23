@@ -1,6 +1,6 @@
 [workspace]
-members = ["server"]
-default-members = [".", "server"]
+members = ["server", "vault"]
+default-members = [".", "server", "vault"]
 resolver = "2"
 
 [package]

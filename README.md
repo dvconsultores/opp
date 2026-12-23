@@ -3,6 +3,10 @@
 > **Internal network only.** OPP performs no authentication and issues no tokens. Run it
 > on a private network, reached only by trusted backends, behind a reverse proxy that
 > handles TLS and access control. Do not expose it to the public internet.
+>
+> The repository also ships a separate binary, the [field vault](#field-vault)
+> (`opp-vault`). The vault does authenticate its callers, and it too must run on a private
+> network only.
 
 ## What OPP is
 
@@ -12,11 +16,13 @@ OPP replaces them with typed placeholders before the request goes upstream, and 
 the real values back in the response. OPP knows nothing about any specific domain: the
 caller declares the entity types and the values on every request.
 
-**Status.** OPP is a Rust core, one `opp` binary, a distroless container image (spec
-`004`) and an audio transcription relay (spec `005`). The compose example with a local
+**Status.** OPP is a Rust core, one `opp` proxy binary, a distroless container image (spec
+`004`), an audio transcription relay (spec `005`) and a field vault, the separate
+`opp-vault` binary (spec `006`). The compose example with a local
 Whisper service is deferred until requested. OPP is stateless and
-memory-only: no database, no cache, no telemetry and no API key of its own. It performs no
-authentication and has no rate limiting.
+memory-only: no database, no cache, no telemetry and no API key of its own. The masking
+proxy performs no authentication; the vault authenticates its callers with bearer tokens.
+Neither has rate limiting.
 
 ## Running the proxy
 
@@ -159,7 +165,8 @@ your own network.
 
 The image is a multi-stage build: Rust builds the release binary, and the runtime is
 distroless (nonroot, uid 65532) with the CA certificates the upstream TLS verifier needs.
-It contains only the `opp` binary.
+It contains two binaries: `opp`, the default entrypoint, and `opp-vault`, the
+[field vault](#field-vault), selected with `--entrypoint /usr/local/bin/opp-vault`.
 
 ```bash
 docker build -t opp:local .
@@ -436,10 +443,249 @@ It does not protect:
   unmasked. Audio is protected only when the transcription server runs inside your
   network.
 
+## Field vault
+
+> **Private network only.** The vault holds a master key and returns plain values to
+> any caller with a valid credential. Run it on a private network, behind a reverse proxy
+> that handles TLS and access control, and never expose it to the public internet. Its
+> default bind is loopback and the compose example publishes no port.
+
+### What it is
+
+The field vault is a second binary, `opp-vault`, in the same repository and the same
+container image as the proxy. It is a separate process: the masking proxy gains no key
+handling and the vault never talks to an AI upstream. A backend uses it to protect single
+values at rest in its own database:
+
+- **seal** encrypts a value and returns a ciphertext (`opp1.…`) to store;
+- **open** decrypts a ciphertext back to the exact original value;
+- **token** returns a deterministic search token (`oppt1.…`) for exact-match lookup and
+  uniqueness on a sealed field.
+
+There is one data key per tenant. The vault generates it, wraps it under a master key and
+hands back only the wrapped form (`oppk1.<kid>.…`); the calling backend stores that
+wrapped key and sends it with every request. The vault itself stores nothing: no tenants,
+no keys, no ciphertexts, no tokens, no cache. Its only long-lived secret is the master
+key, read from configuration at start.
+
+Every ciphertext and token is bound to three things: the caller (its configured name is
+its *namespace*), the tenant and the field label. A value sealed for one of them does not
+open, and its token does not match, under another. The vault is generic: tenants and
+field labels are just labels chosen by the caller, and it knows nothing about any schema.
+
+Ciphertexts and tokens are not placeholders. They are never sent to an AI upstream and the
+masking proxy does not produce or read them.
+
+### Quickstart
+
+`opp-vault keygen` prints a new master key, a caller name with the hash of its token, and
+the token itself. It reads no configuration. Keep the output in shell variables; do not
+write it to a file.
+
+```bash
+cargo build -p opp-vault
+eval "$(./target/debug/opp-vault keygen)"
+export OPP_VAULT_MASTER_KEYS OPP_VAULT_ACTIVE_KID OPP_VAULT_CALLERS
+./target/debug/opp-vault &
+curl -sS http://127.0.0.1:8090/healthz        # {"status":"ok"}
+```
+
+`keygen` prints exactly four lines on stdout:
+
+```text
+OPP_VAULT_MASTER_KEYS=<kid>:<base64 of a new 32-byte key>
+OPP_VAULT_ACTIVE_KID=<kid>
+OPP_VAULT_CALLERS=<caller-name>:<sha256 hex of the token>
+bearer_token=<the caller's token, shown once>
+```
+
+After the `eval`, `$bearer_token` holds the credential for the examples below. The vault
+keeps only its SHA-256 hash. Before you use a master key for real data, store copies of
+it somewhere safe and separate: see [what the vault does not protect](#what-the-vault-protects-and-what-it-does-not).
+
+With Docker, the same image runs the vault when you choose its entrypoint:
+
+```bash
+docker run --rm --entrypoint /usr/local/bin/opp-vault opp:local keygen
+docker compose up -d     # reads the three OPP_VAULT_ variables from your environment
+```
+
+The [`docker-compose.yml`](docker-compose.yml) example runs the vault read-only, with all
+capabilities dropped, on an `internal` network with no published port. A backend reaches
+it by joining that network and calling `http://vault:8090`.
+
+### The five endpoints
+
+Every endpoint except `GET /healthz` needs `Authorization: Bearer <token>`. Bodies are
+JSON. `tenant` and `field` are 1 to 128 characters of `[A-Za-z0-9_.:-]`. A request never
+names a namespace: it is always the authenticated caller.
+
+**1. `POST /v1/vault/keys`** creates a data key for a tenant and returns it wrapped. Store
+the wrapped key; the vault does not.
+
+```bash
+wrapped_key=$(curl -sS -X POST http://127.0.0.1:8090/v1/vault/keys \
+  -H "Authorization: Bearer $bearer_token" -H 'Content-Type: application/json' \
+  -d '{"tenant":"acme"}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["wrapped_key"])')
+```
+
+Response: `{"wrapped_key":"oppk1.<kid>.<base64url>"}`. Each call makes a different data
+key, so call it once per tenant and keep the result.
+
+**2. `POST /v1/vault/seal`** encrypts a batch of values. Add `"token": true` to get the
+search token in the same call.
+
+```bash
+sealed=$(curl -sS -X POST http://127.0.0.1:8090/v1/vault/seal \
+  -H "Authorization: Bearer $bearer_token" -H 'Content-Type: application/json' \
+  -d "{\"tenant\":\"acme\",\"wrapped_key\":\"$wrapped_key\",\"items\":[
+       {\"field\":\"national_id\",\"value\":\"V-00000000\",\"token\":true,\"normalize\":\"alnum_upper\"},
+       {\"field\":\"email\",\"value\":\"user@example.com\"}]}")
+ciphertext=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["items"][0]["ciphertext"])' <<<"$sealed")
+```
+
+Response: `{"items":[{"ciphertext":"opp1.…","token":"oppt1.…"},{"ciphertext":"opp1.…"}]}`,
+in request order. Sealing the same value twice gives two different ciphertexts.
+
+**3. `POST /v1/vault/open`** decrypts a batch.
+
+```bash
+curl -sS -X POST http://127.0.0.1:8090/v1/vault/open \
+  -H "Authorization: Bearer $bearer_token" -H 'Content-Type: application/json' \
+  -d "{\"tenant\":\"acme\",\"wrapped_key\":\"$wrapped_key\",\"items\":[
+       {\"field\":\"national_id\",\"ciphertext\":\"$ciphertext\"}]}"
+```
+
+Response: `{"items":[{"value":"V-00000000"}]}`. The value comes back byte for byte.
+
+**4. `POST /v1/vault/token`** returns search tokens without sealing.
+
+```bash
+curl -sS -X POST http://127.0.0.1:8090/v1/vault/token \
+  -H "Authorization: Bearer $bearer_token" -H 'Content-Type: application/json' \
+  -d "{\"tenant\":\"acme\",\"wrapped_key\":\"$wrapped_key\",\"items\":[
+       {\"field\":\"national_id\",\"value\":\"V-12.345.678\",\"normalize\":\"alnum_upper\"},
+       {\"field\":\"national_id\",\"value\":\"v12345678\",\"normalize\":\"alnum_upper\"}]}"
+```
+
+Response: `{"items":[{"token":"oppt1.…"},{"token":"oppt1.…"}]}`. The two tokens here are
+equal, because both inputs normalise to `V12345678`. Store the token in an indexed column
+and compare it with `=`. `normalize` changes only the token input, never a sealed value:
+
+| `normalize` | Rule |
+|---|---|
+| `none` (default) | the value as it is |
+| `trim` | remove leading and trailing whitespace |
+| `lower` | `trim`, then lowercase |
+| `digits` | keep ASCII digits only |
+| `alnum_upper` | keep ASCII letters and digits, uppercased |
+
+**5. `POST /v1/vault/keys/rewrap`** wraps the same data key under the active master key.
+It is the rotation step; it never changes or returns the data key itself.
+
+```bash
+curl -sS -X POST http://127.0.0.1:8090/v1/vault/keys/rewrap \
+  -H "Authorization: Bearer $bearer_token" -H 'Content-Type: application/json' \
+  -d "{\"tenant\":\"acme\",\"wrapped_key\":\"$wrapped_key\"}"
+```
+
+Response: `{"wrapped_key":"oppk1.<active-kid>.<base64url>","kid":"<active-kid>"}`.
+
+**Errors.** Every error is `{"error":{"code":"…","message":"…"}}` with a fixed message
+that never repeats what you sent.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_request` | malformed JSON, unknown key, wrong type, bad tenant or field, unknown `normalize`, empty or oversized batch, oversized value |
+| 401 | `unauthorized` | missing, malformed or unknown credential |
+| 413 | `too_large` | body over `OPP_VAULT_MAX_BODY_BYTES` |
+| 422 | `cannot_open` | the wrapped key or a ciphertext cannot be opened, for any reason |
+| 500 | `internal` | anything else |
+| 404 / 405 | `not_found` / `method_not_allowed` | unknown path / wrong method |
+
+`cannot_open` looks the same whatever went wrong (wrong tenant, wrong field, another
+caller's key, a tampered or truncated value, an unknown key id, a bad format). On `seal`,
+`open` and `token` it adds `"item"`, the 1-based position of the first item that failed.
+A batch is all or nothing: if one item fails, no result is returned for any item.
+
+### Vault configuration
+
+Only these variables are read. An invalid value stops startup with exit code 2 and a
+message that names the variable and the rule, never the value.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OPP_VAULT_BIND` | `127.0.0.1:8090` | Listen address. A non-loopback address logs a warning and starts. |
+| `OPP_VAULT_MASTER_KEYS` | required | Comma-separated `kid:base64`. Each key is 32 bytes in standard base64; each `kid` is 1 to 32 characters of `[A-Za-z0-9_-]` and unique. |
+| `OPP_VAULT_ACTIVE_KID` | required | The `kid` that wraps new data keys. Must be one of the loaded keys. |
+| `OPP_VAULT_CALLERS` | required | Comma-separated `name:sha256hex`. The name (1 to 32 characters of `[a-z0-9-]`) is the caller's namespace; the hash is the SHA-256 of its bearer token in lowercase hex. Names and hashes are unique. |
+| `OPP_VAULT_MAX_ITEMS` | `2000` | Maximum items in one batch. |
+| `OPP_VAULT_MAX_VALUE_BYTES` | `65536` | Maximum size of one value, in UTF-8 bytes. |
+| `OPP_VAULT_MAX_BODY_BYTES` | `8388608` | Maximum request body, enforced before parsing. |
+| `OPP_VAULT_LOG_LEVEL` | `info` | `error`, `warn` or `info`. |
+
+The vault logs one JSON line per request with: request id, endpoint, caller name, tenant,
+the distinct field labels, item count, sizes, timing, status, error code and the master
+key id used. It never logs a value, a ciphertext, a token, a wrapped key, a key, a caller
+token or its hash, or the `Authorization` header. Tenant names and field labels do appear
+in logs, so do not put sensitive text in them.
+
+### Rotating the master key
+
+Rotation needs no downtime, because several master keys can be loaded at once.
+
+1. Generate a new key (`opp-vault keygen`, use its `OPP_VAULT_MASTER_KEYS` line only) and
+   store your copies of it.
+2. Restart the vault with both keys in `OPP_VAULT_MASTER_KEYS` (`old-kid:…,new-kid:…`) and
+   `OPP_VAULT_ACTIVE_KID` set to the new kid. Wrapped keys under the old kid keep working.
+3. For every tenant, call `POST /v1/vault/keys/rewrap` with its stored wrapped key and
+   store the returned one in its place. The data key does not change, so nothing that was
+   sealed needs to be re-encrypted, and search tokens stay the same.
+4. When no stored wrapped key names the old kid any more, restart the vault without the
+   old key.
+
+After step 4, a wrapped key that was not rewrapped can no longer be opened, and neither
+can the values sealed under it. Check step 3 is complete before you remove a key.
+
+### What the vault protects and what it does not
+
+The vault protects sealed values against someone who gets the database without the
+master key: a leaked database, a stolen backup, or a direct database session. The master
+key is not in the database, so what they find is ciphertexts and wrapped keys that they
+cannot open.
+
+It does not protect against:
+
+- **A stolen caller credential.** Whoever holds a caller's bearer token can ask the vault
+  to open that caller's values. Protect the token as you would a database password.
+- **The master key together with a copy of the database.** Anyone holding both can read
+  every sealed value.
+- **Values you did not seal.** Amounts, dates and anything else left readable so the
+  database can compute on it stay readable. The vault cannot search, sort or sum over
+  sealed values; it offers exact match through tokens and nothing more.
+- **The equality leak of tokens.** Two rows with the same token in the same tenant and
+  field hold the same value. Anyone who can read the table can see that, and can count
+  how often each value occurs, without knowing the value.
+- **Labels and sizes.** Tenant names and field labels are not secret, and a ciphertext is
+  about as long as its value.
+
+Two more things to plan for:
+
+- **Losing the master key loses the data.** If every copy of a master key is lost, every
+  value sealed under it is unrecoverable. There is no back door and no recovery service.
+- **The vault is a dependency.** While the vault is down, the caller cannot read or write
+  sealed fields.
+
+On memory: the vault wipes the buffers it owns that hold a data key, a derived token key
+or a plain value when the request ends. Buffers held by the HTTP and JSON layers, the
+socket buffers, the process environment the master key was read from, and the internal
+state of the HMAC and HKDF implementations are freed but not wiped.
+
 ## Specs
 
 Done: `001` (masking core), `002` (chat proxy), `003` (streaming restore), `004` (Docker
-image), `005` (audio transcription relay).
+image), `005` (audio transcription relay), `006` (field vault).
 
 Planned: nothing; the compose example with a local Whisper service is deferred until
 requested.
